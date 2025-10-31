@@ -1,0 +1,59 @@
+\chapter{Discussion}%
+\label{chapter:discussion}
+
+\begin{introduction}
+“If you torture the data long enough, it will confess to anything.” – Ronald Coase
+\end{introduction}
+
+This chapter aims to critically assess the development and final product of the software created for quality management. In this way, it seeks to highlight its importance in bioinformatics pipelines, while keeping track of future predictions regarding this application.
+
+\section{Software Optimizations Overview}
+As mentioned in chapter \ref{chapter:introduction}, this software is based on a process to model existing internal tools. Therefore, in order to establish a basis for comparison with what has been presented as optimizations for the future, this subchapter aims to list the optimizations made in relation to the previous version.
+
+Starting with the software execution time, the previous version mentioned that execution time becomes excessive for large datasets. \cite{Venncio2024} With the implementation of depth extraction with the pysam.coverage method, this execution time has been reduced exponentially. However, as already mentioned, adding new metrics makes the extraction process slower than desired. Perhaps, the implementation of parallel and distributed processing , already mentioned as important for the previous version, is indeed an important factor in making the execution process as fast as possible.
+
+Another optimization pointed out was the integration with \ac{AWS} S3. \cite{Venncio2024} This implementation was carried out in this version, allowing more flexibility and less manual steps. As mentioned above, this process eliminates the need for local storage, improving the security of data.
+
+Compared to the previous version, this software has a more flexibility \ac{GUI}, since the results are displayed on the same page where the users must select the required files. In addition, now the software has all the analysis presented in Unilabs workflow, allowing a more robust quality management.
+
+Lastly, regarding the use of the \ac{MANE} project, in this new software, the extraction of data from this project is more advanced. Contrary to the previous version, the data is updated every week and do not need a manual extraction from Biomart. Now, the data is automatically retrieved and processed to have a final dataset with reliable information. Despite the reduction of this manual step, the extraction of information through Biomart using a script may be compromised if the platform is unavailable. However, storing the extracted data locally allows one to bypass these types of unforeseen event.
+
+\section{SWOT Analyzes}
+To critically evaluate the development process and the potential impact of the software, a \ac{SWOT} analysis was performed. Originally designed as a strategic planning tool, \ac{SWOT} analysis has been increasingly applied in scientific and technological contexts to assess both the internal and external factors influencing the success of a project. In the case of software development, it provides a structured framework for reflecting on technical achievements, recognizing current limitations, identifying avenues for improvement, and anticipating challenges in a rapidly evolving field. By applying \ac{SWOT} analysis, this thesis aims to move beyond a descriptive account of the software implementation and provide a strategic perspective on its sustainability, relevance, and applicability in the bioinformatics domain. The following subchapters detail each component of the \ac{SWOT} analysis.
+
+\subsection{Strengths}
+The main strength of the developed software lies in its ability to streamline the quality management of \ac{NGS} data. The fact that it allows key files to be accessed without too much manual work minimizes the risk of human error and ensures greater flexibility. In addition, the inclusion of essential evaluation metrics provides users with a transparent and reproducible framework for assessing data quality, which is the basis of good bioinformatics practice. 
+
+A highlight of the software is its flexible architecture which is a remarkable strength. The backend was designed to function not only through a \ac{GUI} but also as a command line tool. This increases adaptability, as advanced users can integrate the command line version into automated bioinformatics pipelines, while less technical users can rely on the interface. Such flexibility broadens the overall usability of the software as well as reproducibility.
+
+Another strength is the fact that the tool was not developed exclusively for the host company’s datasets or infrastructure. With the aim of creating agnostic software, it was developed in such a way that, in the end, minimal changes were needed for the application to work in any environment. Thus, public databases were used to provide an example of how the software can be used. This enhances its potential for broader adoption and reduces the risk of obsolescence linked to proprietary data formats or workflows.
+
+Compared to some existing quality control tools, the system emphasizes usability and reproducibility, making it accessible not only to bioinformaticians but also to wet-lab researchers with limited computational skills.
+
+\subsection{Weaknesses}
+Despite its strengths, some limitations should be acknowledged. The first and most important weakness is the fact that the software depends on modules developed by other developers, since these libraries may be discontinued or become obsolete. This dependency therefore becomes a problem, since the discontinuity of a library can compromise the functioning of the software.
+
+Another limitation concerns computational performance. When processing large alignment files, the calculation of quality metrics becomes more computational demanding, which may reduce efficiency. Similarly, the statistical metrics implemented in the software require significant computational resources. To mitigate this, such metrics were designed as optional features. From the user’s perspective, the increased computational requirements may translate into the need for more potent hardware resources (e.g., larger \ac{CPU}). Although this can improve performance, it may also pose a barrier for users operating on less capable systems.
+
+A further weakness is related to validation. While most metrics were successfully evaluated using the validation dataset, metrics such as insert size (average and standard deviation) and bases total could not be directly validated. These discrepancies are probably due to differences in internal computation methods, rather than errors in metrics calculation. This reduces confidence in the reliability of these specific results and highlights the need for broader validation. In order to have confidence in the results of these metrics, it may be important to calculate them using widely used commercial tools.
+
+\subsection{Opportunities}
+Looking into the software, some opportunities for future improvements can be pointed. One key opportunity lies in the expansion of the quality metrics. The incorporation of additional metrics can be a major advantage for managing the quality of the alignment step in bioinformatics pipelines.
+
+Establishing this software as an open source project could facilitate sustained enhancement through contributions from the developer community, ensuring that the rapid pace of innovation in this field continues to benefit the project’s evolution.
+
+Another improvement is to allow the tool to support a wider range of file types. Currently, it is focused on \ac{BAM}/\ac{CRAM} files, however the software could be adapted to handle \ac{gVCF}, and FASTQ files, providing validation steps across multiple stages of bioinformatics workflows. Such expansion would allow the software to serve as a centralized quality assessment platform. Therefore, it would be capable of validating data at every step of a sequencing and analysis pipeline. 
+
+A potential opportunity for future work would be to improve the computational efficiency of the process. One possible approach could involve caching the depth information, for example by storing the depth files using a service like \ac{AWS}. By doing so, it would not be necessary to repeatedly extract the depth data, thereby making the process significantly more efficient.
+
+These opportunities could facilitate standardization of quality management practices in clinical and high-throughput sequencing environments.
+
+\subsection{Threats}
+The software also faces several external threats that could affect its adoption and long term relevance. First, the bioinformatics field is evolving rapidly, with new sequencing technologies and analysis methods constantly emerging. This quick increase could make some of the current metrics or workflows obsolete if the software is not updated regularly.
+
+Second, a large number of existing tools already provide similar quality assessment functionalities. The presence of these established alternatives could limit the perception of a new solution, particularly among users who are satisfied with their current pipelines.
+
+Finally, successful commercial software companies pose a significant competitive threat. These companies typically have substantial resources to develop, maintain, and market sophisticated tools, which can overshadow the adoption of smaller academic software projects.
+
+\section{Impact on the Host Company}
+The software development directly helped the host company by providing an improved and more agile system for managing \ac{NGS} data quality. The use of features such as trimming and padding allows for better study of alignment quality. In addition, the backend was designed to operate both through the graphical interface and as a command line tool, so that the company can calculate and visualize metrics even in environments without a graphical interface or in embedded pipeline environments. This flexibility facilitates automation, scalability, and reproducibility of the analysis. Modularity also prepares the software for future growth, so that new metrics or compatibility with new sequencing technologies can be incorporated. Overall, the software enhances the company's internal bioinformatics capabilities and helps achieve higher standards of data quality in current and future projects.

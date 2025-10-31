@@ -1,0 +1,218 @@
+%!TEX encoding = UTF-8 Unicode
+
+%% Thesis cover pages
+%%
+%% Based on the example.tex file provided by Tomás Oliveira e Silva
+%%
+%% Modified by João Paulo Barraca <jpbarraca@ua.pt>
+%% Modified by Filipe Manco <filipe.manco@ua.pt>
+% Remove 'coverdepname' parameter to remove department name from cover pages
+% Add 'final' parameter to remove "DOCUMENTO PROVISÓRIO" from cover page
+\documentclass[final]{report}
+
+%%% This file is a template for the cover of your
+%%%  thesis.
+%%% Lines like this one, starting with %%% , are
+%%%  instructions. Search them to know where and
+%%%  how to edit this file. After editing the
+%%%  document you can delete them.
+%%% Items marked with OPTIONAL can be removed.
+%%% Most of the lines you will have to change
+%%%  already have examples to help you understand.
+%%% The complete list of options and commands can
+%%%  be found in uaThesisTemplate.sty
+
+%%% Select your area of study and department from
+%%%  the following lists and replace them in the
+%%%  \usepackage declaration ([area,department]).
+%%%
+%%% | area        |   | department |
+%%% ---------------   --------------
+%%% | arts        |   | dao        |
+%%% | sciences    |   | dbio       |
+%%% | education   |   | dcspt      |
+%%% | economy     |   | deca       |
+%%% | engineering |   | degeit     |
+%%% | humanities  |   | de         |
+%%% | health      |   | deti       |
+%%% |             |   | demac      |
+%%% |             |   | decivil    |
+%%% |             |   | dem        |
+%%% |             |   | dfis        |
+%%% |             |   | dlc        |
+%%% |             |   | dmat       |
+%%% |             |   | dq         |
+%%% |             |   | dcm        |
+%%% |             |   | dgeo        |
+%%% ---------------   --------------
+%% Import the UA thesis template
+\usepackage[health,dcm]{uaThesisTemplate}
+
+%% Optional packages for utf8 encoding and T1 fonts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+%% For prettier pages
+\usepackage{lmodern}
+
+%% We will use english and portuguese
+\usepackage[english,portuguese]{babel}
+
+\usepackage{xspace}% used by \sigla
+\usepackage{hyperref}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%       DEFINE THESIS COVER FIELDS
+%%                  START
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%% Edit thesis year
+%% Thesis Year
+\ThesisYear{2025}
+
+
+%%% Uncomment one of the following options:
+%\DocumentTypeThesis
+%\DocumentTypeThesisProposal
+\DocumentTypeDissertation
+
+%%% Uncomment if you are a student of a MAP Doctoral program 
+%%% http://www.map.edu.pt/
+%%% | area                | identifier |
+%%% | Biology of Plants   | bioplant   |
+%%% | Computer Science    | i          |
+%%% | Physics             | fis        |
+%%% | Telecommunications  | tele       |
+
+%\MAPProgram{i}
+
+%%% Edit author's name
+%% Author's full name
+\Author{Ana Rita\\Moreira da Silva}
+
+%%% Edit thesis title in Portuguese
+%% Thesis Mandatory Title in Portuguese
+\TitleEN{Development of quality management software in Next Generation Sequencing (NGS) analysis}
+
+%%% OPTIONAL: you can write your thesis title in
+%%%  other languages. You can repeat the following
+%%%  line as many times as you want, or remove it
+%%%  if you only want the portuguese title.
+%% Optional Titles in additional languages.
+\TitlePT{Desenvolvimento de software de gestão da qualidade em análises Next Generation Sequencing (NGS)}
+
+%%% Edit your degree information.
+%%%
+%%\Degree{title}{name}
+%%%
+%%% title: Degree title (Mestre or Doutor)
+%%% name : Degree name
+%% Degree title and name
+\Degree{Mestre}{Bioinformática Clínica}
+
+%%% Edit your supervisor's information.
+%%% Or this command for female supervisor
+\Supervisora{Gabriela Moura}{Associada}
+%%%
+%%% name   : Supervisor's name
+%%% categoy: One of the following list
+%%%
+%%% | category                  |
+%%% -----------------------------
+%%% | catedrático/a             |
+%%% | catedrático/a convidado/a |
+%%% | associado/a c/ agregação  |
+%%% | associado/a               |
+%%% | auxiliar                  |
+%%% | auxiliar convidado        |
+%%% -----------------------------
+%% Supervisor information
+%\Supervisor{(Gabriela Moura)}{auxiliar}
+
+%%% OPTIONAL: you can add a second supervisor.
+%%%
+%%% Use this command for male supervisor
+%%% \SupervisorMember{name}{category}
+%%% 
+%%% Or this command for female supervisor
+%%%  {[preposition: (at, in, no, da)] department}
+%%%  {[preposition: (at, in, do, na)] school}
+%%%  {[preposition: (and, e)] }
+%%%
+%%% name      : See above.
+%%% category  : See above.
+%%% department: Can be a department, faculty or
+%%%             other; Choose the preposition
+%%%             accordingly.
+%%% school    : University/School name; Choose the
+%%%             preposition accordingly.
+%%% last      : Write {e } (Portuguese) or {and } (English)
+%%%             for the last enumerated Supervisor; Or
+%%%             nothing {} for all other supervisors 
+%% Optional SecondSupervisor information
+
+
+%%% Edit the Jury President information.
+%% First Member will be the President of the Jury
+
+%%% Repeat the above declaration for additional
+%%%  members of the jury as many times as necessary.
+%% Additional members of the Jury
+\JuriMember{Prof. Doutor João Antunes da Silva}{professor associado da Universidade de Aveiro}
+\JuriMember{Prof. Doutor João Antunes da Silva}{professor associado da Universidade de Aveiro}
+\JuriMember{Prof. Doutor João Antunes da Silva}{professor associado da Universidade de Aveiro}
+\JuriMember{Prof. Doutor João Antunes da Silva}{professor associado da Universidade de Aveiro}
+\JuriMember{Prof. Doutor João Antunes da Silva}{professor associado da Universidade de Aveiro}
+
+%%% OPTIONAL: Add an acknowledgement text
+%% Optional Acknowledgement text
+\Acknowledgements{O meu primeiro agradecimento vai para o Alberto Pessoa, o meu supervisor na Unilabs, foi, sem dúvida alguma, um pilar essencial para a construção deste projeto. Obrigada Alberto por todas as horas que dedicaste ao meu projeto, por todas as dicas e por toda a orientação.
+
+Agradeço à Professora Gabriela Moura, a minha orientadora na Universidade de Aveiro, pela disponibilidade que demonstrou durante este projeto.
+
+Ao Professor Miguel Pais-Vieira, um muito obrigada por me ter preparado para o desafio que é terminar este projeto. A si devo a confiança que tenho hoje neste projeto! Muito obrigada pela sua orientação durante este ano.
+
+Um agradecimento, também, para os colegas que fiz na Unilabs. Sem dúvida que tornaram este estágio muito mais fácil. Um obrigada por me terem incorporado tão bem na equipa e por me fazerem sentir que também fazia parte.
+
+Um especial agradecimento aos meus pais por me proporcionarem tudo o que precisei para chegar aqui, por nunca terem desistido de mim e por todos os sacrifícios que fizeram por mim.
+
+À minha irmã, um obrigada enorme por me ajudar vezes sem conta durante este projeto, por me ajudar a organizar ideias e por me encaminhar sempre que preciso. Obrigada Marta!
+
+Um obrigada também à minha prima Mafalda pela inúmeras vezes que leu este documento, por todas as dicas que partilhou comigo e por me apoiar sempre.
+
+Por fim, um agradecimento à minha família, por terem sempre apoiado cada fase da minha caminhada e por mostrarem sempre o carinho e o orgulho que têm por mim. A todas e a todos, o meu muito obrigada!}
+
+\providecommand{\ac}[1]{#1}
+%%% Edit the keywords and abstract in Portuguese
+%% Mandatory Keywords and Abstract in Portuguese
+\Abstract{palavras-chave}{Sequenciação de Nova Geração, Gestão da Qualidade, Bioinformática, Dados de Alinhamento, Métricas de Cobertura, Métricas Estatísticas, Samtools, Pysam.}
+         {resumo}{\selectlanguage{portuguese}A Sequenciação de Nova Geração cresceu rapidamente nos últimos anos, tornando-se uma tecnologia de grande importância no campo da Genética. A quantidade de dados provenientes das plataformas desta tecnologia é imensa, exigindo a implementação de pipelines de bioinformática. Portanto, é crucial criar maneiras de analisar a qualidade de cada etapa dessas pipelines. Este projeto apresenta o desenvolvimento de um \textit{software} de gestão de qualidade para dados de alinhamento, que calcula automaticamente métricas de qualidade, tais como métricas de cobertura (profundidade de cobertura e amplitude de cobertura) e métricas estatísticas (\textit{reads} mapeadas, tamanho da inserção, \textit{reads} duplicadas). O \textit{software} utiliza ferramentas de bioinformática, em particular samtools e pysam para o cálculo de métricas, e incorpora uma interface gráfica desenvolvida em Shiny para Python. A aplicação permite o cálculo de métricas para análise somática, análise de um único gene, análise de painel de genes e análise \ac{BED} personalizada, garantindo flexibilidade. Testado em várias bases de dados genómicas, nomeadamente o 1000 \textit{genome poject}, o \textit{software} calcula com precisão métricas para avaliar a qualidade dos dados, permitindo garantir que os dados são de qualidade suficiente para a identificação de variantes genéticas. \\\\Link para o repositório do projeto: \url{https://github.com/anarmsilva10/metrics_app.git}}
+
+%% Optional Keywords and Abstract in additional languages.
+\Abstract{keywords}{Next Generation Sequencing, Quality Management, Bioinformatics, Alignment Data, Coverage Metrics, Statistical Metrics, Samtools, Pysam}
+         {abstract}{\selectlanguage{english}Next Generation Sequencing has grown rapidly in recent years, becoming a technology of great importance in the field of Genetics. The amount of data coming from these technology platforms is immense, requiring the implementation of bioinformatics pipelines. Therefore, it is crucial to create ways to analyze the quality of each step in these pipelines. This project presents the development of a quality management software for alignment data, that automatically calculate quality metrics, such as coverage metrics (Depth of Coverage, and Breath of Coverage) and statistical metrics (Reads Mapped, Insert Size, Reads Duplicated). The software uses bioinformatics tools, in particular samtools and pysam for metrics calculation, and incorporate a graphical interface developed in Shiny for Python. The application allows metrics calculation for somatics analysis, single gene analysis, gene panel analysis, and custom \ac{BED} analysis, ensuring flexibility. Tested on several genomic databases, namely 1000 genome project, the software accurately calculates metrics to assess data quality, allowing to ensure that the data is of sufficient quality for the identification of genetic variants to be carried out. \\\\Link to the project repository: \url{https://github.com/anarmsilva10/metrics_app.git}}
+
+%%% OPTIONAL: Acknowledge the use of AI Tools
+\AIUse{I acknowledge the use of ChatGPT 5.0 (Open AI, https://chat.openai.com) for paraphrasing and translations, the use of Canva (Canva, https://www.canva.com/) for imagem creation and editing, and the use of FreePik (FreePik, https://br.freepik.com/) for vector images download.}
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%       DEFINE THESIS COVER FIELDS
+%%                  END
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{document}
+
+
+%%% By default we consider portuguese to be the
+%%%  main language (the last one in the usepackage
+%%%  declaration). If you're writing your thesis
+%%%  in english uncomment the following line.
+%%% Set the proper language or you will end with incorrect hyphenation!
+\selectlanguage{english}
+
+\MakeCover
+
+\end{document}

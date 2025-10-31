@@ -1,0 +1,31 @@
+\chapter{Complementary Internship Work}%
+\label{chapter:complementary}
+
+\begin{introduction}
+“The only way to learn a new programming language is by writing programs in it.” – Dennis Ritchie
+\end{introduction}
+
+In addition to the development of the quality management software for \ac{NGS} analysis, a task was carried out to enhance the software’s flexibility, usability, and integration within existing bioinformatics workflows.
+
+As mentioned earlier, the metrics calculation scripts were developed in order to implement a command line interface, using Python’s argparse module. This choice enables the backend to operate independently from any graphical interface, ensuring that quality metrics can be computed directly via terminal commands by supplying the necessary \ac{BAM}/\ac{CRAM} and \ac{BED} files. Because of this option, the output can be formatted in \ac{JSON}, allowing seamless interoperability with other tools and facilitating automated processing or integration into larger pipelines.
+
+Having this in mind, a custom MultiQC module was developed to incorporate and visualize the generated quality metrics (Figure \ref{fig:relatorio}). MultiQC is a tool that enables a well-established reporting framework in the bioinformatics community. In this way, its integration allows the metrics to be displayed alongside the results from other tools, improving the accessibility and standardization of quality reporting. \cite{Seqera2025}
+
+\begin{figure}[h]
+    \centering
+    \begin{minipage}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/relatorio1.png}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figs/relatorio2.png}
+    \end{minipage}
+    \caption{MultiQC report with metrics calculated with the backend scripts.}
+    \label{fig:relatorio}
+\end{figure}
+
+This development allows metrics to be easily calculated and visualized, even if the software developed in this internship is not available for use. In addition, these contributions underscore the importance of modularity, interoperability, and the strategic use of existing bioinformatics infrastructure. The use of established tools, such as MultiQC, and the adoption of a widely accepted data format, such as \ac{JSON}, not only simplifies development, but also promotes sustainability and reproducibility.
+
+In complex environments such as \ac{NGS} data analysis, where pipelines often involve multiple heterogeneous components, the ability to extend and integrate tools is essential to ensure scalability and long-term usefulness.

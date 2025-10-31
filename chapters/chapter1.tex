@@ -1,0 +1,67 @@
+\chapter{Introduction}%
+\label{chapter:introduction}
+
+\begin{introduction}
+“The science of today is the technology of tomorrow.” — Edward Teller
+\end{introduction}
+
+\section{Framework and Context}
+This document represents the report of the curricular internship present in the second year of studies of the Master in Clinical Bioinformatics, namely in the field of Genome, at the University of Aveiro.
+
+The internship lasted five months, starting on November 11th, 2024 and ending on April 25th, 2025, totaling 1296 hours of internship at the host company Unilabs Portugal, more specifically at the Unilabs Clinical Genetics Center.
+
+During the internship, the trainee had the opportunity to be a member of a team, at Unilabs, with professionals that allowed the intern to evolve in their abilities related not only to bioinformatics, but also to soft skills. Moreover, it was possible for the trainee to be part of bioinformatic projects from Unilabs to apply the knowledge acquired throughout the master's.
+
+This introduction chapter aims to provide an overview of the context in which the internship was carried out.
+
+\section{Unilabs}
+Founded in 1987 in Switzerland, Unilabs has grown from a group of three diagnostic laboratories into one of Europe’s largest providers of laboratory, imaging, and pathology services. \cite{who}
+
+Today, the company operates over 200 laboratories and 180 imaging centers throughout Europe, providing services in Laboratory Medicine, Imaging, Cellular Pathology, Genetics, and Drug Development. \cite{who} 
+
+Since entering the Portuguese market in 2006, Unilabs has expanded to cover a broad network of partner laboratories nationwide. With a commitment to technology and accessibility, Unilabs Portugal provides reliable patient-centered diagnostic services that contribute to better healthcare outcomes throughout the country \cite{who}
+
+Unilabs currently offers the following specialties: Clinical Analysis, Anatomy Pathology, Cardiology, Gastroenterology, Medical Genetics, Nuclear Medicine, and Radiology. It has more than 1,000 service units whose aim is to find the best diagnoses and solutions daily, for a healthier future. \cite{who}
+
+\subsection{Unilabs Genetics}
+Founded 30 years ago as a private laboratory, Unilabs genetics (formerly known as \ac{CGC}) is a benchmark in the world of genetics. Currently, it offers tests to meet the demands of physicians in different areas of specialty, following the strictest quality policies affiliated with certifications, \ac{CLIA}, \ac{ISO} 15189, \ac{ISO} 9001. \cite{genetica}
+
+Located in Ramalde, Porto, \ac{CGC} is a key facility within Unilabs Portugal that plays a central role in the research and diagnostics of the company's genetics, supporting the study and interpretation of genetic information to enable more personalized and precise care. In addition, it combines state-of-the-art laboratory processes and technologies, bioinformatics platforms, and artificial intelligence tools with a strong team of analysts, highly qualified for the precise diagnosis of the most diverse clinical presentations. \cite{quimica}
+
+\section{Motivation and Internship Objectives}
+As part of its commitment to advance diagnostics, Unilabs has embraced the field of genetics, as this area is extremely important for medical practice. The impact of an incorrect genetic diagnosis can have critical consequences, which is why making sure that the results provided to the user are reliable is a key point. In this way, quality management becomes the master key to guaranteeing this diagnostic success. Therefore, it is crucial to ensure that there is a software that calculates metrics that guarantee the quality of the diagnosis made.
+
+To achieve this goal, Unilabs Genetics bioinformatics team has decided to create independent software that guarantees the quality of the diagnosis made. This concept in genomic analysis shows a very versatile nature, since this health field works with an enormous variety of data.
+
+Data quality metrics are measurable indicators that are used to assess the condition of data, ensuring that it meets the required standards of accuracy, completeness, consistency, and reliability. \cite{Endrullat2016} In this case, the objective was to understand if a target genomic region was well sequenced. To do so, it is necessary to evaluate coverage metrics, such as Depth of Coverage and Breadth of Coverage. Furthermore, supplementary metrics related to genome mapping, such as Reads Mapped, Average Base Quality, and Error Rate, for example, are crucial to analyzing the quality of this step in a bioinformatics pipeline. These metrics are also useful for optimizing sequencing protocols, creating a bridge between wet-lab and dry-lab. \cite{Sims2014}
+
+Therefore, a software application is proposed to calculate and extract quality metrics from \ac{NGS} alignment files in \ac{BAM} and \ac{CRAM} formats. The development is based on a process to model existing internal tools used by the host company, with the goal of increasing flexibility, ease of maintenance, and scalability. \cite{Venncio2024} The application reproduces the core functionalities of the original software while introducing improvements and additional features. It supports the computation of both general and region-specific quality metrics. Coverage-related metrics are calculated using genomic intervals defined in a \ac{BED} file, which serves as a filtering region. In contrast, global metrics are computed across the entire \ac{BAM} or \ac{CRAM} file, without reliance on region-specific filters. This design enables the application to provide a comprehensive and adaptable quality assessment, depending on the type of metric being analyzed.
+
+\subsection{Timeline}
+This internship at Unilabs was carried out over a structured schedule. The figure below (Figure \ref{fig:timeline}) presents a visual representation of the key tasks and the periods during which they were completed. This timeline reflects a systematic approach to the internship, ensuring that progress was maintained consistently and that the goals were met.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figs/RITA_TIMELINE.png}
+    \caption{Project Timeline: key tasks completed in the internship.}
+    \label{fig:timeline}
+\end{figure}
+
+\section{Document Structure}
+This document contains seven main chapters divided into subchapters, a bibliography, and additional content.
+
+The first chapter, \textbf{Introduction}, highlights the context of this thesis, introduces the host company, Unilabs, and specifically Unilabs Genetics. Walks through the project's timeline,  indicating the major keys steps, and gives a quick map of the document structure.
+
+Chapter number two provides the \textbf{Theoretical Framework}. In this way, dives into the science, where \ac{NGS} development, advantages, and challenges are acknowledged. Furthermore, unpacks how bioinformatic pipelines work step by step, highlighting the most common tools for Primary Analysis, Secondary Analysis, and Tertiary Analysis. Finally, Quality Management and its importance is also a topic in this chapter. It ends with the project Objectives.
+
+The third chapter, called \textbf{Software Development}, is where the ideas turn into code. It begins with Software Design and Architecture, moves into Environment description, then gets to the development process, and finally how the software is deployed. The development process is divided into Backend Development and Frontend Development.
+
+The fourth chapter, the \textbf{Results}, starts with Test and Validation of the software. Then shows the stages involved in software development: Initial Phase - Somatics Module, and Multiple Analysis Phase - \ac{WES} Module. In addition, it has a subchapter about Performance.
+
+Chapter five, \textbf{Complementary Internship Work}, describes an extra task developed in Unilabs, namely the implementation of MuiltiQC.
+
+The sixth chapter encompasses the \textbf{Discussion}, where a \ac{SWOT} analysis is performed, concerning the project. And includes a subchapter about the Impact of the software in Unilabs.
+
+The last chapter, chapter number seven, \textbf{Conclusion}, summarizes the key outcomes and gives a hint at where future improvements could go.
+
+The document closes with a \textbf{Bibliography}, containing all the references consulted and cited throughout the work, followed by \textbf{Additional Content} with supplementary materials that support and complement the main content.

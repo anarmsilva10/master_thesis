@@ -1,0 +1,2116 @@
+\chapter{Software Development}%
+\label{chapter:development}
+
+\begin{introduction}
+“Programs must be written for people to read, and only incidentally for machines to execute.” – Harold Abelson
+\end{introduction}
+
+In order to follow the theoretical foundation presented in the previous chapter, this section describes the practical implementation of the software development to calculate and visualize quality metrics for \ac{NGS} alignment data. This process was guided by the goal of creating a solution that is both functional for automated workflows and accessible for non-technical users in a diagnostic context.
+
+The software was developed entirely in Python (v3.12.2) and implemented in two major stages: first, a backend capable of computing key metrics via command line; and second, a \ac{GUI} to facilitate broader use within clinical and research environments. This approach ensures a unified codebase across both backend and frontend and simplifies the development, testing and integration, as well as future maintenance. The structure and development of both components are outlined below.
+
+\section{Software Design and Architecture}
+The software application is structured around two main use cases, which correspond to the diagnostic workflows followed at Unilabs: Somatic cases and \ac{WES} cases. Each case is accessed through a dedicated page in the \ac{GUI}. Although both pages generate the same output, a metrics table, the process and input requirements differ slightly between the two.
+
+In the Somatic cases page, users are required to upload two files: a \ac{BAM} or \ac{CRAM} file and a \ac{BED} file. Once uploaded, the software computes a predefined set of metrics relevant to somatic variant analysis. These metrics are displayed directly in the interface and can also be downloaded as a report for further review.
+
+Alternatively, the \ac{WES} cases page is divided into three subpages: Single Gene, Gene Panel, and Custom \ac{BED}. In these subpages, aligned reads are accessed through an S3 storage bucket, allowing remote file handling without requiring local uploads. However, the genomic region of interest is select differently: in Single Gene, users select one gene of interest; in Gene Panel, users can select a panel of genes and eventually genes from that panel; in Custom \ac{BED}, it is necessary to upload the \ac{BED} file manually. Note that, if needed, exon metrics can be calculated in the Single Gene and Gene Panel subpages. The genomic position for the gene/exon selected are retrieved using a backend module. In addition, these two subpages have the unique feature of offering the possibility of a graphical representation of the coverage of the gene or exon under study, which is extremely important.
+
+After entering the information about the alignment file and the genomic positions of interest, the user can select the depth extraction method and whether it is necessary to calculate statistical metrics for the \ac{BAM}/\ac{CRAM} file. 
+Then, in any analysis performed by this software, the data is passed through Python scripts that first extract the depth of each position and then calculate the quality metrics. A unique feature of this software is that it allows trimming the 5' and 3' \ac{UTR} ends and adding as many bases as deem necessary upstream and downstream, in order to make the analysis more detailed.
+
+This design allows the software to adapt to different analysis scenarios while maintaining a unified interface and a consistent output format. Figure \ref{fig:directory} shows the software structure directory.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=0.8\linewidth]{figs/metrics_app.png}
+    \caption{Software directory structure.}
+    \label{fig:directory}
+\end{figure}
+
+The metrics\_app project directory is organized to support a modular and maintainable architecture for genomic data analysis. At the top level, it contains configuration and environment setup files, including Dockerfile for containerization, \texttt{README.md} and \texttt{metrics\_documentation.ipynb} for project documentation, \texttt{environment.yml} for dependency management, and \texttt{app.py} as the main application entry point. The backend folder houses the metric calculations and visualization scritps (\texttt{coverage\_metrics.py}, \texttt{depth.py}, \texttt{plot.py}, and \texttt{samtools\_stats.py}), and the core computational and data-handling logic, with \ac{NGS} analysis handling (\texttt{gene\_panel.py}, \texttt{single\_gene.py}), data retrieval (\texttt{retrieve\_data.py}, \texttt{s3.py}), along with utility functions (\texttt{helper.py}), and submodules for AWS integration (aws\_config containing \texttt{s3\_buckets.py}, and \texttt{s3\_buckets.yaml}). Logging functionality is centralized within the log directory, which includes \texttt{shared\_log.py} for consistent logging practices across the application. The data directory stores static and reference resources, organized into gene\_panels and reference\_genome subdirectories to facilitate efficient access and reproducibility of analyses. Finally, tools folder contains a Python script responsible for creating gene panels in \ac{JSON} format, as well as a Jupyter Notebook that provides an example of how to construct the gene panels. This structure promotes clear separation of concerns, scalability, and ease of collaboration in a research or production environment.
+
+\section{Environment} 
+\subsection{Anaconda and Conda}
+Anaconda is an open-source platform of Python and R designed for scientific computing, data analysis, and machine learning. It bundles numerous packages, libraries, and tools, simplifying environment setup for research workflows. \cite{AnacondaNewsletter2025}
+
+As follows, Anaconda was installed, allowing to create an environment for the metrics application. The use of this platform was essential to enable the installation and management of all required packages and dependencies for the software to function correctly. Another important aspect of Conda environments is that by setting up one dedicated to the software, it is possible to avoid version and package conflicts, ensuring reproducibility. \cite{AnacondaTeam2025}
+
+Following Anaconda’s official documentation, the installation process and creation of the Conda environment were completed. All dependencies were installed when needed in the backend and frontend development. Although, for bulk installation, an environment.yaml file was prepared. 
+
+\subsection{Git, Gitea and GitHub}
+Git is a version control system that records changes to source code, enabling multiple developers to work on a project simultaneously while maintaining a complete revision history. \cite{GitHub2025} Gitea is a self-hosted, lightweight Git service providing a web interface for repository hosting, issue tracking, and collaboration, offering functionality similar to cloud-based platforms, like GitHub, while allowing full control over the hosting environment. \cite{gitea}
+
+Gitea and GitHub work under similar circumstances: files are stored within the corresponding repository (managed buy Git). Any modification to these files is automatically recorded in the version history after a commit. Typically, changes made on a local machine can be synchronized with the remote repository using the push command. Conversely, if modifications are performed locally by other contributors and uploaded to the repository, it can be incorporated into the local repository with a pull operation. \cite{GitHub2025}
+
+This ease of tracking versions during software development led to the use of the Gitea platform. Thus, following the available documentation, all steps in the development of this tool were deposited in Unilabs' Gitea. In addition, this application is available on GitHub so that other users can use it and contribute to it.
+
+\section{Backend Development}
+The backend development was the first component to be implemented, forming the foundation for all metrics calculations. It is responsible for parsing input files, extracting relevant data, and computing a set of quality metrics, discussed above.
+
+All backend modules were developed in Python, a programming language, commonly used in bioinformatics pipelines, since it has a clear syntax, an extensive standard library, and a large ecosystem of third-party packages. Python allows data processing, automation, and tool integration, enabling the development of software more effectively. \cite{python}
+
+Before describing the backend implementation in detail, it is important to outline the main Python modules and tools employed in the various scripts. Starting with command line interaction, \textbf{argparse} is used for parsing the inputs and configuration parameters. \cite{argparse} Another important module is \textbf{os}, since it allows interaction with the operating system, such as file and directory management. \cite{os} Similarly, \textbf{pathlib} is frequently used to handle and extract file paths. \cite{pathlib} \textbf{json} is used to read from and write to \ac{JSON} files. \cite{json} The \textbf{subprocess} module connects an external command with the Python environment, which is particularly useful for integrating third-party bioinformatics tools like samtools. \cite{subprocess}
+
+Additionally, \textbf{io} supports in-memory file operation, and \textbf{tempfile}, essential for pysam depth implementation (described below), is used to safely create temporary files during intermediate processing steps. \cite{io},\cite{tempfile} Due to the complexity of genomic data, text processing and pattern matching are facilitated by the \textbf{re} module. \cite{re}
+
+To enable data manipulation and analysis, \textbf{pandas} and \textbf{numpy}, are the most common modules to provide efficient methods for working with tabular data and numerical arrays, a major key in this backend implementation. \cite{pandas2025}, \cite{NumPyDevelopers2025}
+
+The \textbf{boto3} is used to interact with \ac{AWS} services, allowing seamless integration with cloud-based storage and computing resources, and \textbf{botocore} provides low-level functionality and configuration handling for \ac{AWS} service interactions, serving as a foundation for boto3, crucial for file handling in Unilabs' \ac{WES} workflow. \cite{boto3} \textbf{Plotly} is employed for generating interactive and visually appealing plots, providing a graphical representation of genomic data and results. \cite{plotly}
+
+Lastly, \textbf{pysam} library and \textbf{samtools} are used to handle bioinformatics operations on \ac{BAM}/\ac{CRAM} files, a major point in this backend development. Pysam is a Python package that aims to read, manipulate, and write genomics data such as \ac{SAM}, \ac{BAM}, \ac{CRAM}, \ac{VCF} or \ac{BCF} files. This package works similarly to samtools, a widely used command line tool developed to read, write, index, and manipulate alignments sequences files, such as \ac{SAM}, \ac{CRAM} and \ac{BAM}. \cite{Heger2025}, \cite{Danecek2021}
+
+The backend implementation can be divided into two main groups of scripts: the metrics calculation scripts, which perform the core computations of quality metrics based on input sequencing data; and the support scripts, which assist in data preparation, and orchestration of the execution process. This separation ensures a modular structure, allowing individual components to be executed independently or integrated into larger pipelines.
+
+The following sections first describe the core metric scripts, followed by the support scripts that enable smooth and flexible execution for a precise connection with the frontend. Together, these modules and tools ensure robust, flexibility, and efficient data processing within the backend.
+
+\subsection{Metrics Calculation Scripts}
+The scripts developed for metrics calculation were initially designed to run from the command line, allowing for quick and flexible uses by bioinformatics and seamless integration into automated \ac{NGS} analysis pipelines. 
+
+According to the diagram (Figure \ref{fig:scheme_metrics}), these scripts are interconnected in a very peculiar way. Firstly, the statistics in the \ac{BAM}/\ac{CRAM} file are collected, allowing the quality of these data to be analyzed. Then, the \ac{BAM}/\ac{CRAM} file is filtered by a \ac{BED} file and, therefore, the calculation of depth and, consequently, the coverage metrics are only carried out for the interval present in this file. In addition, an interactive coverage plot is generated. All of these dynamics are explained in the following subchapters.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figs/scheme_metrics.png}
+    \caption{Pipeline for processing BAM/CRAM and BED files to calculate statistical metrics, sequencing coverage metrics and generate plot.}
+    \label{fig:scheme_metrics}
+\end{figure}
+
+\subsubsection{Statistical Metrics Calculation}
+To extract a comprehensive statistical summary of a \ac{BAM}/\ac{CRAM} file, one of the backend modules relies on the pysam library, specifically the \texttt{pysam.samtools.stats()} function, which provides a Python interface to the samtools stats command line utility, offering improved speed and less computationally demanding. This allows for automated, reproducible extraction and post-processing of key sequencing metrics.
+
+The core of the implementation is the \texttt{extract\_metrics()} function, where the output generated by samtools stats is parsed and transformed into a structured format suitable for storage, reporting, or further analysis.
+
+In this way, the module begins by initializing a dictionary that has all metrics as keys, and their respective values set to zero (Code \ref{lbl:metric-ini}). This ensures that all metrics remain consistently updated and accurately tracked during extraction, even if they are not reported in the raw output.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def initialize_metrics():
+    """
+    Initialize a dictionary with default quality metrics.
+
+    Returns:
+        dict: Dictionary containing default metrics for sequencing statistics set to zero.
+    """
+
+    metrics = {
+        'Total Reads': 0,
+        'Total Bases': 0,
+        'Average Base Quality': 0,
+        'Read Length (Max)': 0,
+        'Reads Mapped (%)': 0,
+        'Mapping Quality 0 (%)': 0,
+        'Error rate': 0,
+        'Insert Size (Avg)': 0,
+        'Insert Size (Std)': 0,
+        'Reads paired (%)': 0,
+        'Reads properly paired (%)': 0,
+        'Duplicate Reads (%)': 0,
+        'Proportion of duplicated reads': 0,
+    }
+
+    return metrics
+\end{minted}
+\captionof{listing}{Metrics initializing function.}
+\label{lbl:metric-ini}
+}
+\vspace{10pt}
+
+The script calls \texttt{pysam.samtools.stats()} to execute the underlying command, capturing its multi-line text output for parsing. The extracted data includes both directly reported values, such as total reads, reads mapped, average base quality, and values that need to be calculated, namely mapping quality and percentage of duplicated reads. After the calculation, the metrics are transformed into a pandas data frame.
+
+Code \ref{lbl:samtools-pysam} illustrates the extraction and parsing of the relevant sections of the pysam samtools stats output. The output is parsed line by line, capturing the lines that start with a prefix indicating its type: SN for summary statistics; RL provides read length distribution; IS contains insert size distribution data.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def run_samtools_stats(cram_path, ref_cache=None, insert_size_filter=None, most_inserts=None):
+    """
+    Extract quality metrics using pysam.samtools.stats.
+
+    Args:
+        cram_path: path to the input CRAM/BAM file.
+        ref_cache: path to htslib ref cache (optional).
+        insert_size_filter: tuple (min, max) to filter insert sizes (optional)
+        most_inserts: float to limit the number of insert sizes (optional)
+
+    Returns:
+        pd.DataFrame: DataFrame containing sequencing statistics metrics.
+    """
+
+    metrics = initialize_metrics()
+    # Fields that are in the pysam.samtools.stats that are needed to calculate/retrieve metrics
+    sn_fields = {
+    'sequences': 'Total Reads',
+    'bases mapped': 'Total Bases',
+    'average quality': 'Average Base Quality',
+    'error rate': 'Error rate',
+    'percentage of properly paired reads (%)': 'Reads properly paired (%)'
+    }
+    raw_values = {}
+    max_read_length = 0
+    insert_sizes = []
+
+    if ref_cache:
+        os.environ['REF_CACHE'] = os.path.join(ref_cache, '%2s/%2s/%s')
+
+    output = pysam.samtools.stats(cram_path)
+
+    if output:
+        for line in output.splitlines():
+            if line.startswith('SN'):
+                columns = line.strip().split('\t')
+                if len(columns) >= 3:
+                    raw_data = columns[1].strip().rstrip(':')
+                    value = columns[2].strip()
+
+                    # Ensure that the output is storage as numeric instead as text
+                    try:
+                        value = float(value) if '.' in value else int(value)
+                    except ValueError:
+                        continue
+
+                    # Store for raw fields
+                    raw_values[raw_data] = value
+
+                    # Store metrics that can be retrieve directly
+                    if raw_data in sn_fields and sn_fields[raw_data]:
+                        metrics[sn_fields[raw_data]] = value
+
+            elif line.startswith('RL'):
+                columns = line.strip().split('\t')
+                if len(columns) >= 2:
+                    try:
+                        read_length = int(columns[1])
+                        if read_length > max_read_length:
+                            max_read_length = read_length
+                    except ValueError:
+                        continue
+
+            elif line.startswith('IS'):
+                columns = line.strip().split('\t')
+                if len(columns) >= 3:
+                    try:
+                        insert_size = int(columns[1])
+                        count = int(columns[2])
+                        if insert_size_filter:
+                            min_sz, max_sz = insert_size_filter
+                            if min_sz <= insert_size <= max_sz:
+                                insert_sizes.extend([insert_size] * count)
+                        else:
+                            insert_sizes.extend([insert_size] * count)
+                    except ValueError:
+                        continue
+
+        # Apply insert size percentile filtering if requested
+        if insert_sizes and most_inserts is not None:
+            insert_sizes = np.array(insert_sizes)
+            cutoff = np.quantile(insert_sizes, most_inserts)
+            insert_sizes = insert_sizes[insert_sizes <= cutoff]
+            insert_sizes = insert_sizes.tolist()
+
+        metrics['Read Length (Max)'] = max_read_length
+        metrics['Error rate'] = round(metrics['Error rate'], 6)
+        if insert_sizes:
+            metrics['Insert Size (Avg)'] = round(np.mean(insert_sizes), 2)
+            metrics['Insert Size (Std)'] = round(np.std(insert_sizes), 2)
+
+    # Derived metrics
+    try:
+        if 'reads mapped' in raw_values and 'raw total sequences' in raw_values:
+            metrics['Reads Mapped (%)'] = round(
+                raw_values['reads mapped'] / raw_values['raw total sequences'] * 100, 2
+            )
+        if 'reads MQ0' in raw_values and 'raw total sequences' in raw_values:
+            metrics['Mapping Quality 0 (%)'] = round(
+                raw_values['reads MQ0'] / raw_values['raw total sequences'] * 100, 4
+            )
+        if 'reads duplicated' in raw_values and 'raw total sequences' in raw_values:
+            metrics['Duplicate Reads (%)'] = round(
+                raw_values['reads duplicated'] / raw_values['raw total sequences'] * 100, 2
+            )
+            metrics['Proportion of duplicated reads'] = round(
+                raw_values['reads duplicated'] / raw_values['raw total sequences'], 2
+            )
+        if 'reads paired' in raw_values and 'raw total sequences' in raw_values:
+            metrics['Reads paired (%)'] = round(
+                raw_values['reads paired'] / raw_values['raw total sequences'] * 100, 2
+            )
+
+    except ZeroDivisionError:
+        pass
+
+    return pd.DataFrame([metrics])
+\end{minted}
+\captionof{listing}{Data manipulation and metrics extraction and calculation.}
+\label{lbl:samtools-pysam}
+}
+\vspace{10pt}
+
+Note that a mapping field dictionary (\texttt{sn\_fields}) links specific samtools stats outputs to the metrics names used internally. This transforms the raw output labels for the final data schema, improving maintainability. However, certain metrics cannot be extracted directly from samtools and must be calculated after extraction. For example, the percentage of mapped reads is derived by dividing the number of mapped reads by the total number of sequences, as shown in the final part of Code \ref{lbl:samtools-pysam}. Finally, the results can be saved as Excel or \ac{JSON} files.
+
+\subsubsection{Depth Extraction}
+Depth of coverage and breadth of coverage are critical metrics for assessing the reliability of sequencing data in specific genomic regions. This module extracts the depth information for each base indicated in the regions defined in a \ac{BED} file, enabling a detailed evaluation of coverage uniformity across gene or exons of interest.
+
+Firstly, \texttt{filter\_bed()} function (Code \ref{lbl:filter-bed}) parses the \ac{BED} file to retrieve genomic coordinates, such as chromosome, start position, end position, and gene/exon labels if gene or exon were selected.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def filter_bed(bed_path, gene_selection=None, exon_selection=None):
+    """
+    Filter BED file based on selected genes or exons.
+
+    Args:
+        bed_path (str): Path to BED file.
+        gene_selection (list[str] | str, optional): Genes to include.
+        exon_selection (list[int] | int, optional): Exons to include.
+
+    Returns:
+        pd.DataFrame | None: Filtered BED DataFrame, or None if no matching regions.
+    """
+
+    try:
+
+        if gene_selection or exon_selection:
+            columns = ['CHROM', 'START', 'END', 'GENE', 'EXON', 'SIZE']
+        else:
+            columns = ['CHROM', 'START', 'END']
+        bed_df = pd.read_csv(bed_path, sep='\t', header=None, usecols=list(range(len(columns))))
+        bed_df.columns = columns
+        print(bed_df)
+
+        if gene_selection:
+            shared_log.logger.info(f'Filtering genes: {gene_selection}')
+
+            if isinstance(gene_selection, str):
+                gene_selection = [gene_selection]
+            bed_df = bed_df[bed_df['GENE'].isin(gene_selection)]
+
+        if exon_selection:
+            shared_log.logger.info(f'Filtering exons: {exon_selection}')
+
+            if isinstance(exon_selection, str):
+                exon_selection = [exon_selection]
+            bed_df = bed_df[bed_df['EXON'].isin(exon_selection)]
+
+        if bed_df.empty:
+            shared_log.logger.warning('No matching regions found for the provided gene or exon selection.')
+            return None
+        else:
+            shared_log.logger.info(f'Bed successfully filtered. Total rows: {len(bed_df)}.')
+
+        return bed_df
+    except Exception as e:
+        shared_log.logger.error(f'Error filtering BED file: {e}')
+        raise
+\end{minted}
+\captionof{listing}{Filter BED file function.}
+\label{lbl:filter-bed}
+}
+\vspace{10pt}
+
+After creating the \ac{BED} format dataframe, it is possible to extract the depth. The depth extraction is implemented by three different methods: samtools depth, a command line tool that computes the read depth; \texttt{pysam.depth}, a Python module that replicates the functionality of samtools depth; and \texttt{pysam.coverage}, a Python-based method that provides a fast and efficient way to calculate sequencing depth.
+
+Samtools depth (Code \ref{lbl:samtools-depth}) is a tool that runs externally to Python, requiring the use of the subprocess module for integration. In addition, it lacks flexibility, as the user cannot modify how depth is calculated. These factors make this depth extraction process extremely time-consuming and computationally demanding.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def run_samtools_depth(cram_path, bed_df):
+    """
+    Run 'samtools depth' using a filtered BED file and return depth as DataFrame.
+
+    Args:
+        cram_path (str): Path to CRAM/BAM file.
+        bed_df (pd.DataFrame): Filtered BED DataFrame.
+
+    Returns:
+        pd.DataFrame: DataFrame with columns ['CHROM', 'POSITION', 'DEPTH'].
+    """
+    validate_samtools()
+
+    try:
+        samtools_command = ['samtools', 'depth', '-aa', '-b', '-', cram_path]
+        samtools_process = subprocess.Popen(samtools_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        # Pass filtered BED content as input
+        filtered_bed = bed_df.to_csv(sep='\t', index=False, header=False)
+        samtools_output, samtools_error = samtools_process.communicate(input=filtered_bed)
+
+        if samtools_error:
+            shared_log.logger.error(f'Samtools error: {samtools_error.strip()}.')
+       
+        if samtools_output:
+            # Convert the output string to a DataFrame directly
+            depth_df = pd.read_csv(io.StringIO(samtools_output), sep='\t', header=None, names=['CHROM', 'POSITION', 'DEPTH'])
+            return depth_df
+        else:
+            shared_log.logger.warning('No output from samtools.')
+            return pd.DataFrame()
+
+    except Exception as e:
+        shared_log.logger.error(f'Error running samtools: {e}')
+        raise
+\end{minted}
+\captionof{listing}{Depth extraction using samtools depth method.}
+\label{lbl:samtools-depth}
+}
+\vspace{10pt}
+
+An alternative to the previous tool would be \texttt{pysam.depth}, since it is a tool in the Python environment. However, this extraction method completely mimics samtools, even in its implementation, as can be seen in Code \ref{lbl:pysam-depth}. In fact, this tool requires the creation of a temporary file to obtain the genomic regions for depth extraction, adding an extra step that also slows down the process. Thus, both samtools depth and \texttt{pysam.depth} are slower and require more computational resources compared to \texttt{pysam.coverage}.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def run_pysam_depth(cram_path, bed_df):
+    """
+    Extract depth data using pysam for a filtered BED file.
+
+    Args:
+        cram_path (str): Path to CRAM/BAM file.
+        bed_df (pd.DataFrame): Filtered BED DataFrame.
+
+    Returns:
+        pd.DataFrame: DataFrame with columns ['CHROM', 'POSITION', 'DEPTH'].
+    """
+   
+    try:
+     
+        with tempfile.NamedTemporaryFile('w', suffix='.bed') as bed_file:
+            bed_df.to_csv(bed_file.name, sep='\t', index=False, header=False)
+
+            output = pysam.depth('-a', '-b', bed_file.name, cram_path)
+
+        if output:
+            depth_df = pd.read_csv(io.StringIO(output), sep='\t', header=None, names=['CHROM', 'POSITION', 'DEPTH'])
+            return depth_df
+        else:
+            shared_log.logger.warning('No depth data returned from pysam.')
+            return pd.DataFrame()
+
+    except Exception as e:
+        shared_log.logger.error(f'Error extracting depth with pysam: {e}')
+        raise
+\end{minted}
+\captionof{listing}{Depth extraction using \texttt{pysam.depth} method.}
+\label{lbl:pysam-depth}
+}
+\vspace{10pt}
+
+The \texttt{run\_pysam\_coverage()} function is a custom implementation to calculate depth directly, providing flexibility and efficiency compared to \texttt{pysam.depth}. As can be seen in Code \ref{lbl:pysam-coverage}, this tool requires the index file, so the first step is to check its existence and create it if it does not exist. Next, the function iterates through the lines of the \ac{BED} dataframe in order to filter the \ac{BAM}/\ac{CRAM} file so that depth extraction occurs only for the genomic positions identified in the \ac{BED} dataframe. However, flexibility in the construction and implementation of depth extraction using this tool can lead to more extensive debugging work, which can result in some errors if there is no dataset to validate the results. To ensure the validity of this implementation with \texttt{pysam.coverage}, the results obtained between the three methods were then compared, as will be discussed in the Results chapter.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def run_pysam_coverage(cram_path, bed_df):
+    """
+    Run pysam coverage on the regions defined in the BED file and return the depth output.
+
+    Args:
+        cram_path (str): Path to CRAM/BAM file.
+        bed_df (pd.DataFrame): Filtered BED DataFrame.
+
+    Returns:
+        pd.DataFrame: DataFrame with columns ['CHROM', 'POSITION', 'DEPTH'].
+    """
+    # Creating Path to Index Files
+    if cram_path.endswith('.cram'):
+        index_path = cram_path + '.crai'
+        mode = 'rc'
+    elif cram_path.endswith('.bam'):
+        index_path = cram_path + '.bai'
+        mode = 'rb'
+    else:
+        shared_log.logger.error('Unsupported file type. File must be .cram or .bam')
+       
+    # Check Index Files: If Not Exists, Generate It
+    if not os.path.exists(index_path):
+        shared_log.logger.info(f'Index file {index_path} not found. Generating index...')
+        pysam.index(cram_path)
+        shared_log.logger.info(f'Index file generated: {index_path}')
+    else:
+        shared_log.logger.info(f'Index file already exist: {index_path}')
+       
+    with pysam.AlignmentFile(cram_path, mode) as cram_file:
+        output = []
+        for _, row in bed_df.iterrows():
+            chrom, start, end = str(row['CHROM']), row['START'], row['END']
+            coverage = cram_file.count_coverage(chrom, start, end, quality_threshold = 0)
+            total_depth = [sum(base_counts) for base_counts in zip(*coverage)]
+            for pos, depth in enumerate(total_depth, start=start):
+                output.append((chrom, pos+1, depth))
+
+    if output:
+        depth_df = pd.DataFrame(output, columns=['CHROM', 'POSITION', 'DEPTH'])
+        return depth_df
+    else:
+        shared_log.logger.warning('No depth data returned from pysam.')
+        return pd.DataFrame()
+\end{minted}
+\captionof{listing}{Depth extraction using \texttt{pysam.coverage} method.}
+\label{lbl:pysam-coverage}
+}
+
+In the end, a pandas DataFrame is created with chromosome, position and the respective depth in every depth extraction method. The result can be stored as a tabular file.
+
+\subsubsection{Coverage Plot}
+The aim of this script is to create a coverage plot that enables viewing the distribution of coverage for a specific genomic region (Code \ref{lbl:coverage-plot}). Thus, the \texttt{coverage\_plot()} function is responsible for generating an interactive depth of coverage visualization. In order to establish a proper workflow, this function relates to the script described above. That way, after having the depth information, the resulting values are annotated with gene and exon identifiers provided by the \ac{BED} input.
+
+The core of the plotting logic builds three main traces: the coverage line, the mean coverage line, and a line representing the quality threshold. To enhance interpretability, the function display discontinuities between non-contiguous positions, avoiding misleading connections across genomic gaps. In addition, regions where coverage falls below the threshold are highlighted by a shaded red area. Exon regions are emphasized by overlaying transparent rectangles defined in the shapes attribute of the Plotly layout. In the end, the plot can be returned for display or saved to disk.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def coverage_plot(cram_path, bed_df, method='run_pysam_coverage', threshold=20, padding=0):
+    """
+    Generate a depth-of-coverage plot for the given CRAM/BAM file and BED regions.
+
+    Args:
+        cram_path (str): Path to the CRAM/BAM input file.
+        bed_df (pd.DataFrame): Filtered BED DataFrame containing regions of interest.
+        method (str, optional): Method to extract depth ('run_samtools_depth', 'run_pysam_depth', 'run_pysam_coverage'). Default is 'run_pysam_coverage'.
+        threshold (int, optional): Coverage threshold to highlight low-coverage regions. Default is 20.
+        padding (int, optional): Padding applied to exon regions in the plot. Default is 0.
+
+    Returns:
+        plotly.graph_objects.Figure | None: Plotly figure object with coverage plot.
+        Returns None if no depth data or BED regions are available.
+    """
+
+    if bed_df.empty:
+        shared_log.logger.warning('No regions found.')
+        return None
+
+    call =  getattr(depth, method)
+    depth_df = call(cram_path, bed_df)
+
+    if depth_df.empty:
+        shared_log.logger.warning('No depth data found.')
+        return None
+    
+    shared_log.logger.info('Generating Plot.')
+    
+    # Annotate depth_df with gene/exon info
+    depth_df['Gene'] = 'Unknown'
+    depth_df['Exon'] = 'Unknown'
+    for _, row in bed_df.iterrows():
+        mask = (depth_df['POSITION'] >= row['START']) & (depth_df['POSITION'] <= row['END'])
+        depth_df.loc[mask, 'Gene'] = row['GENE']
+        depth_df.loc[mask, 'Exon'] = row['EXON']
+
+    # Prepare plot data with gaps for non-contiguous positions
+    plot_x, plot_y, hover_text = [], [], []
+    positions, depths = depth_df['POSITION'].values, depth_df['DEPTH'].values
+    gene_info, exon_info = depth_df['Gene'].values, depth_df['Exon'].values
+
+    for i in range(len(positions)):
+        plot_x.append(positions[i])
+        plot_y.append(depths[i])
+        hover_text.append(f"Gene: {gene_info[i]}<br>Exon: {exon_info[i]}<br>Pos: {positions[i]}<br>Depth: {depths[i]}")
+        if i < len(positions) - 1 and positions[i + 1] - positions[i] > 1:
+            plot_x.append(None)
+            plot_y.append(None)
+            hover_text.append(None)
+
+    # Main coverage trace
+    coverage_trace = go.Scatter(
+        x=plot_x,
+        y=plot_y,
+        mode='lines',
+        name='Depth',
+        text=hover_text,
+        hoverinfo='text',
+        line=dict(color='blue'),
+        connectgaps=False,
+    )
+
+    # Mean and threshold lines
+    mean_coverage = depth_df['DEPTH'].mean()
+    mean_line = go.Scatter(
+        x=[min(positions), max(positions)],
+        y=[mean_coverage, mean_coverage],
+        mode='lines',
+        name=f'Average Depth: {mean_coverage:.1f}X',
+        line=dict(color='green'),
+        connectgaps=False,
+        hoverinfo='skip'
+    )
+
+    threshold_line = go.Scatter(
+        x=[min(positions), max(positions)],
+        y=[threshold, threshold],
+        mode='lines',
+        name=f'Threshold: {threshold}X',
+        line=dict(color='red'),
+        connectgaps=False,
+        hoverinfo='skip'
+    )
+
+    # Highlight low-coverage regions
+    highlight_traces = []
+    highlight_x, highlight_y = [], []
+    show_legend_once = True
+
+    for i in range(len(plot_x)):
+        x_val, y_val = plot_x[i], plot_y[i]
+        if y_val is not None and y_val <= threshold:
+            highlight_x.append(x_val)
+            highlight_y.append(y_val)
+        else:
+            if highlight_x:
+                highlight_traces.append(
+                    go.Scatter(
+                        x=highlight_x,
+                        y=highlight_y,
+                        fill='tozeroy',
+                        mode='lines',
+                        fillcolor='rgba(255, 0, 0, 0.2)',
+                        line=dict(color='rgba(255,0,0,0)'),
+                        name='Below Threshold' if show_legend_once else None,
+                        showlegend=show_legend_once,
+                        connectgaps=False,
+                        hoverinfo='skip'
+                    )
+                )
+                highlight_x, highlight_y = [], []
+                show_legend_once = False
+
+    if highlight_x:
+        highlight_traces.append(
+            go.Scatter(
+                x=highlight_x,
+                y=highlight_y,
+                fill='tozeroy',
+                mode='lines',
+                fillcolor='rgba(255, 0, 0, 0.2)',
+                line=dict(color='rgba(255,0,0,0)'),
+                name='Below Threshold' if show_legend_once else None,
+                showlegend=show_legend_once,
+                connectgaps=False,
+                hoverinfo='skip'
+            )
+        )
+
+    # Exon region shapes
+    exon_shapes = [
+        dict(
+            type="rect",
+            xref="x",
+            yref="paper",
+            x0=row['START'],
+            x1=row['END'],
+            y0=0,
+            y1=1,
+            fillcolor="LightSkyBlue",
+            opacity=0.3,
+            layer="below",
+            line_width=0
+        ) for _, row in bed_df.iterrows()
+    ]
+
+    # Fake trace for exon legend
+    exon_legend_trace = go.Scatter(
+        x=[None], y=[None],
+        mode='lines',
+        line=dict(color='LightSkyBlue'),
+        fillcolor='LightSkyBlue',
+        name='Exon',
+        showlegend=True,
+        hoverinfo='skip'
+    )
+
+    # Fake trace for padding legend
+    padding_trace = go.Scatter(
+        x=[None], y=[None],
+        mode='lines',
+        line=dict(color='white'),
+        name=f'Padding: {padding}',
+        showlegend=True,
+        hoverinfo='skip'
+    )
+
+    cram_name = Path(cram_path).name
+
+    # Assemble all traces and layout
+    layout = go.Layout(
+        title=f'Depth of Coverage Plot for {cram_name}',
+        xaxis=dict(title='', rangeslider=dict(visible=True), tickformat='d', tickangle=45),
+        yaxis=dict(title='Depth'),
+        hovermode='closest',
+        shapes=exon_shapes
+    )
+
+    fig = go.Figure(data=[coverage_trace, mean_line, threshold_line, exon_legend_trace, padding_trace] + highlight_traces,
+                    layout=layout)
+
+    return fig
+\end{minted}
+\captionof{listing}{Coverage plot creation.}
+\label{lbl:coverage-plot}
+}
+
+\subsubsection{Coverage Metrics}
+After computing depth extraction, it is essential to translate this information into interpretable coverage metrics. That way, this module calculates metrics such as average, minimum, maximum and median read depth, depth of coverage at different thresholds (1x, 10x, 15x, 20x, 30x, 50x, 100x, 500x), and breadth of coverage. These metrics are fundamental for assessing the reliability of variant detection and overall sequencing quality, as discussed above. Moreover, this module aggregates the summary statistics computed earlier to have a full and unique report for each \ac{BAM}/\ac{CRAM} file.
+
+Similar to the first module, coverage metrics are initialized dynamically and adapted to the thresholds (Code \ref{lbl:coverage-init}), supporting both depth ranges (e.g., 1-10x, >500x) and percentage metrics. This implementation ensures consistency by defining all fields upfront.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def initialize_metrics(thresholds):
+    """
+    Initialize a dictionary of default coverage metrics.
+
+    Args:
+        thresholds (list[int]): Coverage thresholds to include in metrics (e.g., [1, 10, 20, 30]).
+
+    Returns:
+        dict: Dictionary with initialized coverage metrics set to zero.
+    """
+
+    metrics = {
+        'Size Coding': 0,
+        'Size Covered': 0,
+        'Breadth of Coverage %': 0,
+        'Average Read Depth': 0,
+        'Min Read Depth': 0,
+        'Max Read Depth': 0,
+        'Median Read Depth': 0
+    }
+
+    # Initialize coverage thresholds metrics
+    for t in thresholds:
+        metrics[f'Depth of Coverage {t}x'] = 0
+
+    metrics[f'Depth of Coverage (> {thresholds[-1]}x)'] = 0
+    metrics[f'Depth of Coverage (0-{thresholds[0]}x)'] = 0
+
+    for i in range(len(thresholds) - 1):
+        lower = thresholds[i]
+        upper = thresholds[i + 1]
+
+        if upper:
+            metrics[f'Depth of Coverage ({lower + 1}-{upper}x)'] = 0
+
+    return metrics
+\end{minted}
+\captionof{listing}{Coverage metrics initializing function.}
+\label{lbl:coverage-init}
+}
+\vspace{10pt}
+
+The \texttt{calculate\_coverage\_metrics()} function, in Code \ref{lbl:coverage}, is responsible for computing all core depth metrics for each specified region of interest. To achieve this, the function first defines the total coding region size by summing the length of all bases included in the target intervals provided in the \ac{BED} file. Next, it calculates size covered, which means the number of bases that are actually covered by sequencing read (that is, bases with a depth greater than zero). With this reference, the function derives the breadth of coverage, expressed as the percentage of bases that are at least covered by one read.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def calculate_coverage_metrics(depth_series, size_coding, thresholds):
+    """
+    Calculate coverage statistics from a depth series.
+
+    Args:
+        depth_series (pd.Series): Depth values across coding regions.
+        size_coding (int): Total size of coding regions in bases.
+        thresholds (list[int]): Coverage thresholds for evaluation.
+
+    Returns:
+        pd.DataFrame: DataFrame containing computed coverage metrics, including depth distribution and summary statistics.
+    """
+
+    metrics_df = pd.DataFrame([initialize_metrics(thresholds)])
+
+    total_positions = len(depth_series)
+   
+    if total_positions == 0 or size_coding == 0:
+        return metrics_df
+
+    # Metric Calculation and Storage in a Dataframe
+    metrics_df['Size Coding'] = size_coding
+    # Calculate covered size
+    metrics_df['Size Covered'] = depth_series.count()
+    # Average read depth
+    metrics_df['Average Read Depth'] = depth_series.mean().round(2)
+    # Min, max and median read depth
+    metrics_df['Min Read Depth'] = depth_series.min()
+    metrics_df['Max Read Depth'] = depth_series.max()
+    metrics_df['Median Read Depth'] = depth_series.median() # Was add because of new metrics implementation
+    # Breadth of coverage (%)
+    metrics_df['Breadth of Coverage %'] = (metrics_df['Size Covered'] / metrics_df['Size Coding']) * 100
+
+    # Calculate depth of coverage for each threshold
+    for t in thresholds:
+        metrics_df[f'Depth of Coverage {t}x'] = (depth_series >= t).sum() / total_positions * 100
+
+    for i in range(len(thresholds)):
+        lower = thresholds[i]
+        upper = thresholds[i + 1] if i + 1 < len(thresholds) else None
+
+        if upper:
+            metrics_df[f'Depth of Coverage ({lower + 1}-{upper}x)'] = ((depth_series > lower) & (depth_series <= upper)).sum()
+        else:
+            metrics_df[f'Depth of Coverage (> {lower}x)'] = (depth_series > lower).sum()
+
+    if metrics_df.empty:
+        shared_log.logger.error('Error calculating metrics.')
+   
+    return metrics_df
+\end{minted}
+\captionof{listing}{Coverage metrics calculation function.}
+\label{lbl:coverage}
+}
+\vspace{10pt}
+
+In addition, as seen in Code \ref{lbl:coverage}, the function calculates standard descriptive statistics, including the mean, minimum, maximum, and median read depth, providing a more comprehensive view of sequencing uniformity. Crucially, this step also quantifies depth in relation to defined thresholds. For each threshold, it determines the proportion of bases that meet or exceed that depth, as well as the number of bases that fall within specific depth intervals, as described above.
+
+Like in the previous modules, all these metrics are stored in a pandas DataFrame. This way, it ensures that all the metrics calculated are easily compared, aggregated, or exported for downstream quality control and reporting.
+
+Contrarily to the samtools stats module, this script extends the coverage assessment to a different level by implementing functions that calculate metrics for individual genes and exons. This is achieved through the \texttt{calculate\_gene\_metrics()} and \texttt{calculate\_exon\_metrics()} functions (Code \ref{lbl:coverage-exon-gene}), which apply the same core coverage calculation detailed previously, for each unique gene or exon presented in the \ac{BED} file, respectively, resulting in a more robust quality control.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def calculate_gene_metrics(bed_df, depth_df, thresholds):
+    """
+    Compute coverage metrics per gene.
+
+    Args:
+        bed_df (pd.DataFrame): BED file data containing genomic regions, with columns ['GENE', 'START', 'END', 'SIZE'].
+        depth_df (pd.DataFrame): Depth data with columns['POSITION', 'DEPTH'].
+        thresholds (list[int]): Coverage thresholds for evaluation.
+
+    Returns:
+        pd.DataFrame: DataFrame with metrics for each gene.
+    """
+
+    gene_data = []
+    genes = bed_df['GENE'].unique()
+
+    for gene in genes:
+        gene_bed_df = bed_df[bed_df['GENE'] == gene]
+        size_coding_gene = gene_bed_df['SIZE'].sum()
+
+        gene_depths = pd.concat([
+            depth_df[(depth_df['POSITION'] >= row['START']) & (depth_df['POSITION'] <= row['END'])]['DEPTH']
+            for _, row in gene_bed_df.iterrows()
+        ], ignore_index=True)
+
+        gene_metrics = calculate_coverage_metrics(gene_depths, size_coding_gene, thresholds)
+        gene_metrics.insert(0, 'Gene', gene)
+        gene_data.append(gene_metrics)
+
+    gene_metrics_df = pd.concat(gene_data, ignore_index=True) if gene_data else pd.DataFrame()
+
+    return gene_metrics_df
+
+
+def calculate_exon_metrics(bed_df, depth_df, thresholds):
+    """
+    Compute coverage metrics per exon.
+
+    Args:
+        bed_df (pd.DataFrame): BED file data containing genomic regions, with columns ['EXON', 'START', 'END', 'SIZE'].
+        depth_df (pd.DataFrame): Depth data with columns ['POSITION', 'DEPTH'].
+        thresholds (list[int]): Coverage thresholds for evaluation.
+
+    Returns:
+        pd.DataFrame: DataFrame with metrics for each exon.
+    """
+
+    exon_data = []
+
+    for exon_id in bed_df['EXON'].unique():
+        exon_bed_df = bed_df[bed_df['EXON'] == exon_id]
+        size_coding_exon = exon_bed_df['SIZE'].sum()
+
+        exon_depths = pd.concat([
+            depth_df[(depth_df['POSITION'] >= row['START']) & (depth_df['POSITION'] <= row['END'])]['DEPTH']
+            for _, row in exon_bed_df.iterrows()
+        ], ignore_index=True)
+
+        exon_metrics = calculate_coverage_metrics(exon_depths, size_coding_exon, thresholds)
+        exon_metrics.insert(0, 'Exon', exon_id)
+        exon_data.append(exon_metrics)
+
+   
+    exon_metrics_df = pd.concat(exon_data, ignore_index=True) if exon_data else pd.DataFrame()
+   
+    return exon_metrics_df
+\end{minted}
+\captionof{listing}{Gene and exon metrics calculation functions.}
+\label{lbl:coverage-exon-gene}
+}
+\vspace{10pt}
+
+Finally, as reported, this script functions as an integrative module that connects all the scripts described above. This way, as can be seen in the code \ref{lbl:calculate_all}, \texttt{calculate\_metrics()} function imports the quality metrics extracted by \texttt{pysam.samtools.stats()}, extracts depth information, and then applies the coverage metrics calculation.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def calculate_metrics(cram_path, bed_df, gene_selection=None, exon_selection=None, method='run_pysam_coverage', thresholds = [1, 10, 15, 20, 30, 50, 100, 500], stats=False, ref_cache=None, method_stats='run_samtools_stats'):
+    """
+    Compute coverage metrics using a CRAM/BAM file and a BED file.
+
+    Args:
+        cram_path (str): Path to the CRAM/BAM input file.
+        bed_df (pd.DataFrame): BED dataframe containing genomic regions.
+        gene_selection (list[str], optional): List of selected genes to analyze.
+        exon_selection (list[int], optional): List of selected exons to analyze.
+        method (str, optional): Method for extracting depth ('run_samtools_depth', 'run_pysam_depth', 'run_pysam_coverage'). Default is 'run_pysam_coverage'.
+        thresholds (list[int], optional): Coverage thresholds. Default is [1, 10, 15, 20, 30, 50, 100, 500].
+        stats (bool, optional): Whether to include additional samtools stats metrics. Default is False.
+        ref_cache (str, optional): Path to htslib ref cache.
+
+    Returns:
+        pd.DataFrame | None: DataFrame containing merged coverage metrics and optional statistics, or None if no depth data found.
+    """
+
+    if ref_cache:
+        os.environ['REF_CACHE'] = os.path.join(os.path.expanduser(ref_cache), '%2s/%2s/%s')
+
+    shared_log.logger.info(f"Calculation quality metrics using BAM/CRAM file: {cram_path}.")
+
+    if stats:
+        stats_df = samtools_stats.calculate_stats(cram_path, ref_cache, method_stats)
+    else:
+        stats_df = pd.DataFrame()
+
+    bed_df['SIZE'] = bed_df['END'] - bed_df['START']
+    bed_df = depth.handling_files(cram_path, bed_df)
+
+    shared_log.logger.info(f'Using method: {method}')
+   
+    call =  getattr(depth, method)
+    depth_df = call(cram_path, bed_df)
+    print(depth_df)
+
+    if depth_df.empty:
+        shared_log.logger.warning('No depth data found.')
+        return None
+   
+    if exon_selection:
+        coverage_df = calculate_exon_metrics(bed_df, depth_df, thresholds)
+    elif gene_selection:
+        coverage_df = calculate_gene_metrics(bed_df, depth_df, thresholds)
+    else:
+        coverage_df = calculate_coverage_metrics(depth_df['DEPTH'], bed_df['SIZE'].sum(), thresholds)
+       
+    all_metrics_df = pd.concat([coverage_df.reset_index(drop=True), stats_df.reset_index(drop=True)], axis=1)
+    
+    return all_metrics_df
+\end{minted}
+\captionof{listing}{Main function for computing coverage metrics from BAM/CRAM files and BED defined genomic regions.}
+\label{lbl:calculate_all}
+}
+\vspace{10pt}
+
+This approach allows the same functions to be used directly on command line or implemented in an application, while maintaining clear traceability and reproducibility of the bioinformatics analyses. Code \ref{lbl:bash} shows a example of how to calculate metrics and extract the plot.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{bash}
+python coverage_metrics.py <cram_path> <bed_path> <output_path> --gene_selection <GENE_NAME> --exon_selection <EXON_NUMBER> --method <method> --stats --output_plot <output_plot_path> 
+\end{minted}
+\captionof{listing}{Example command for computing quality metrics from BAM/CRAM file over regions defined in a BED file.}
+\label{lbl:bash}
+}
+\vspace{10pt}
+
+\subsection{Support Scripts for Metrics Calculation}
+\subsubsection{File Access from S3 Bucket}
+To support the flexibility of analyzing sequencing data without requiring local file storage, a backend script was developed to interface with Amazon S3 buckets. This script enables remote access to genomic files by listing available samples, identifying relevant data files, and downloading them temporarily for downstream metrics calculation. These steps are performed using boto3 library, which facilitates interaction with \ac{AWS} services.
+
+Therefore, first, the \texttt{list\_samples()} function (Code \ref{lbl:aws-sample}) queries the S3 bucket to retrieve all available samples. It sends a request using the S3 client to list objects with a specified prefix and delimiter, then extracts the sample names by processing the response.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Load bucket configurations from YAML file
+cfg = getattr(S3BucketConfig(), "1000genomes")
+
+# Create an S3 client using credentials from the config
+s3_client = boto3.client("s3", **cfg.config)
+
+bucket = cfg.phase3
+
+# Get list of available samples to display for user selection
+def list_samples() -> list[str]:
+    """
+    Get a list of available samples from the S3 bucket.
+
+    Returns:
+        list[str]: List of sample identifiers (folder names) available under the `phase3/data/` prefix.
+    """
+
+    shared_log.logger.info("Extracting Available Samples")
+
+    base_prefix = "phase3/data/"
+
+    response = s3_client.list_objects_v2(
+        Bucket=bucket.Bucket,
+        Prefix=base_prefix,
+        Delimiter="/"  
+    )
+
+    if "CommonPrefixes" not in response:
+        return []
+
+    samples = [
+        prefix["Prefix"].replace(base_prefix, "").strip("/")
+        for prefix in response["CommonPrefixes"]
+    ]
+    return samples
+\end{minted}
+\captionof{listing}{Extracting available samples.}
+\label{lbl:aws-sample}
+}
+\vspace{10pt}
+
+Once a sample is selected, the \texttt{get\_sample()} function allows \texttt{list\_files()} function (Code \ref{lbl:aws-file}) to list all sequencing files associated with that sample, filtering only for .bam and .cram files by checking the file extensions in the returned S3 objects.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Replace sample with the choosed ID sample
+def get_sample(sample: str) -> str:
+    """
+    Format the S3 key prefix for a given sample.
+
+    Args:
+        sample (str): Sample identifier to replace in the configured prefix.
+
+    Returns:
+        str: S3 key prefix with the selected sample inserted.
+    """
+
+    return bucket.Prefix.format(sample=sample)
+
+# Function to parse the files for shiny app
+def list_files(sample: str) -> list[str]:
+    """
+    List available files (.bam or .cram) for a given sample.
+
+    Args:
+        sample (str): Sample identifier.
+
+    Returns:
+        list[str]: List of file keys (paths in S3) for the selected sample.
+    """
+
+    shared_log.logger.info("Extracting Available Files")
+
+    prefix = get_sample(sample)
+
+    # List objects in the bucket
+    response = s3_client.list_objects_v2(Bucket=bucket.Bucket, Prefix=prefix)
+
+    if "Contents" not in response:
+        return []
+    
+    return [obj["Key"] for obj in response.get("Contents", [])
+            if obj["Key"].endswith(".bam") or obj["Key"].endswith(".cram")]
+\end{minted}
+\captionof{listing}{Extracting available files for selected sample.}
+\label{lbl:aws-file}
+}
+\vspace{10pt}
+
+Finally, the \texttt{download\_files()} function, in Code \ref{lbl:aws-download}, handles the download of both the sequencing file and its corresponding index (.bai form \ac{BAM} and .crai from \ac{CRAM}) into a temporary local directory. To optimize performance, the function checks if the files already exist locally avoiding redundant downloads. If not present, a temporary directory is created, the files are downloaded using S3 client’s \texttt{download\_fileobj} method, and the paths of the files are returned.
+
+In succession, these functions enable efficient, and secure access to sequencing data stores remotely, allowing the backend metrics calculation modules to operate without requiring permanent local storage.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+download_cache = {}
+
+# File and Index File temporary download
+def download_files(key: str) -> tuple[str, str, str]:
+    """
+    Download a file (.bam or .cram) and its corresponding index file
+    (.bai or .crai) from S3 to a local temporary directory.
+
+    Ensures that if files already exist in a previously created temporary
+    directory, they are reused instead of being downloaded again.
+
+    Args:
+        key (str): S3 key of the main file (.bam or .cram).
+
+    Returns:
+        tuple[str, str, str]: Paths to:
+            - downloaded main file (.bam or .cram),
+            - corresponding index file (.bai or .crai),
+            - temporary directory containing both files.
+
+    Raises:
+        Exception: If the file type is unsupported (not .bam or .cram).
+    """
+
+    sample_name = Path(key).stem
+
+    suffix = Path(key).suffix
+
+    if suffix == '.cram':
+        index_key = '.crai'
+    elif suffix == '.bam':
+        index_key = '.bai'
+    else:
+        shared_log.logger.error(f"Unsupported file type: {suffix}")
+        raise
+
+    base_data_dir = Path('data')
+
+    # Ensure that if the file exists already, it doesn't have to be download again
+    for temp_dir in base_data_dir.iterdir():
+        if temp_dir.is_dir():
+            cram_path = temp_dir / f"{sample_name}{suffix}"
+            index_path = temp_dir / f"{sample_name}{suffix}{index_key}"
+
+            if cram_path.exists() and index_path.exists():
+                shared_log.logger.info(f"Found existing temp dir for {sample_name}: {temp_dir}")
+                download_cache[sample_name] = (str(cram_path), str(index_path), str(temp_dir))
+                return str(cram_path), str(index_path), str(temp_dir)
+
+    tempdir = tempfile.mkdtemp(dir=Path('data'))
+
+    cram_path = os.path.join(tempdir, f'{sample_name}{suffix}')
+    index_path = os.path.join(tempdir, f'{sample_name}{suffix}{index_key}')
+
+    shared_log.logger.info(f'Downloading file: {cram_path}')
+    with open(cram_path, 'wb') as file:
+        s3_client.download_fileobj(bucket.Bucket, key, file)
+
+    index = f'{key}{index_key}'
+    shared_log.logger.info(f'Downloading file: {index_path}')
+    with open(index_path, 'wb') as file:
+        s3_client.download_fileobj(bucket.Bucket, index, file)
+
+    download_cache[sample_name] = (str(cram_path), str(index_path), str(tempdir))
+
+    return str(cram_path), str(index_path), str(tempdir)
+\end{minted}
+\captionof{listing}{Downloading BAM or CRAM files and theirs index temporarily.}
+\label{lbl:aws-download}
+}
+\vspace{10pt}
+
+The S3 bucket configuration (for example, names, prefixes, paths, keys) is stored in an external \ac{YAML} file, keeping sensitive details separate from the main code. Although the structure of this file depends on the source, an example for \ac{AWS} storage of 1000 Genome Project is available. The \texttt{S3\_buckets.yaml} defines fields such as Bucket and Prefix, and it is accessed via the \texttt{S3BucketConfig} class (in \texttt{S3\_buckets.py}), a module built by Unilabs.
+
+This implementation enables seamless integration of remotely hosted datasets, particularly useful in environments with limited storage. Moreover, the way that it handles file and sample search allows backend modules to operate without manual operations.
+
+\subsubsection{\ac{MANE} Project Data Retrieve}
+A crucial step in calculating quality metrics for genomic data is to accurately specify the genomic positions for which these metrics are needed. In order to enable a flexible way to construct \ac{BED} dataframes, allowing users to select genes and exons of interest, it is essential to rely on a reliable and standardized source of canonical transcript annotations.
+
+Hereby, this script uses the \ac{MANE}, a collaborative project between \ac{NCBI} and Ensembl to provide a consistently updated set of canonical transcripts for every human gene. A canonical transcript is the one that is most frequently transcribed in the human population, considering all existing splicing processes.
+
+The \ac{MANE} project defines two transcript sets: \ac{MANE} Select, which provides a single transcript for each \textit{locus} in the genome, representing the biology of that \textit{locus}, to create a standard for clinical reporting; and \ac{MANE} Plus Clinical, which includes additional transcripts that have established clinical relevance but are not in the \ac{MANE} Select set. These datasets ensure that transcript definitions are standardized and up-to-date, which is critical for reproducible and meaningful metrics calculation.
+
+Therefore, this script automates the retrieval, integration, and transformation of transcript data from both \ac{MANE} Select and \ac{MANE} Plus Clinical from Ensembl’s BioMart service, focusing on human genome assemblies \ac{GRCh37} and \ac{GRCh38}. Using multiple \ac{XML} queries to BioMart, the module retrieves crucial information, such as chromosome, gene symbol, start and end position, and RefSeq.
+
+Since \ac{MANE} Plus Clinical provides additional clinically relevant transcripts, not always present in the other set, after retrieving the data, the script identifies exons present exclusively in \ac{MANE} Plus Clinical and merges them with those from \ac{MANE} Select. In this way, it is possible to ensure both completeness and clinical relevance, because the resulting dataset contains a union of both transcript sets (Code \ref{lbl:mane-merge}).
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def choose_mane(row):
+    """
+    Selects the MANE Plus Clinical transcript ID if available, otherwise falls back to MANE Select.
+
+    Args:
+        row (pd.Series): Row from a DataFrame containing plus_clinical and mane_select columns.
+
+    Returns:
+        str | None: Preferred transcript ID.
+    """
+
+    if pd.notna(row['plus_clinical']):
+        return row['plus_clinical']
+    else:
+        return row['mane_select']
+
+# Merge RefSeq data from Mane Select and Mane Plus Clinical
+def merge_refseq(refseq_select_df, refseq_pc_df):
+    """
+    Merges RefSeq data from MANE Select and MANE Plus Clinical sources.
+
+    Args:
+        refseq_select_df (pd.DataFrame): DataFrame from MANE Select.
+        refseq_pc_df (pd.DataFrame): DataFrame from MANE Plus Clinical.
+
+    Returns:
+        pd.DataFrame: Combined RefSeq dataset with unique transcript IDs and cleaned RefSeq IDs.
+    """
+    
+    refseq_df = pd.merge(refseq_select_df[['HGNC symbol', 'Transcript stable ID', 'mane_select']],
+                         refseq_pc_df[['HGNC symbol', 'Transcript stable ID', 'plus_clinical']],
+                         on=['HGNC symbol', 'Transcript stable ID'], how='outer')
+
+    refseq_df['RefSeq ID'] = refseq_df.apply(lambda row: choose_mane(row), axis=1)
+    refseq_df['RefSeq ID'] = [t.rsplit('.', 1)[0] for t in refseq_df['RefSeq ID']]
+
+    refseq_df = refseq_df.groupby('Transcript stable ID', as_index=False).first()
+
+    refseq_df = refseq_df.drop(columns={'mane_select', 'plus_clinical'})
+
+    return refseq_df
+
+# Merge MANE data by chromossome, start and end position
+def merge_mane(mane_select_df, mane_pc_df, trim_utr, padding):
+    """
+    Merges MANE Select and MANE Plus Clinical exon datasets by chromosome, start, and end position.
+
+    Args:
+        mane_select_df (pd.DataFrame): DataFrame from MANE Select.
+        mane_pc_df (pd.DataFrame): DataFrame from MANE Plus Clinical.
+        trim_utr (bool): If True, trims UTRs.
+        padding (int): Number of base pairs to extend exon boundaries.
+
+    Returns:
+        pd.DataFrame: Combined MANE dataset with sorted exons and exon numbers.
+        None: If input datasets are missing.
+    """
+   
+    if mane_select_df is None or mane_pc_df is None:
+        shared_log.logger.warning("Missing data for merge.")
+        return None
+
+    # Define keys for identifying unique exons
+    merge_keys = ['Chromosome/scaffold name', 'Exon region start (bp)', 'Exon region end (bp)']
+
+    # Which MANE Plus Clinical rows that are NOT in MANE Select
+    pc_df = mane_pc_df.merge(
+        mane_select_df[merge_keys],
+        on=merge_keys,
+        how='left',
+        indicator=True
+    ).query('_merge == "left_only"').drop(columns=['_merge'])
+
+    # Combine MANE Select with exclusive MANE Plus
+    mane_df = pd.concat([mane_select_df, pc_df], ignore_index=True)
+    mane_df = mane_df.drop_duplicates(subset=['Transcript stable ID', 'Chromosome/scaffold name', 'Exon region start (bp)', 'Exon region end (bp)'])
+
+    shared_log.logger.info("Sorting positions and chromossomes in MANE dataframe.")
+    mane_df = sort(mane_df)
+
+    shared_log.logger.info("Numbering exons in MANE dataframe")
+    mane_df = exon_number(mane_df, trim_utr, padding)
+
+    return mane_df
+\end{minted}
+\captionof{listing}{Filtering and merging GRCh38 datasets.}
+\label{lbl:mane-merge}
+}
+\vspace{10pt}
+
+After merging, the data are sorted by chromosome and exon start position. Then, exon numbering is applied, based on the sorted genomic order (Code \ref{lbl:mane-sort}). This is important because it standardizes exon identifiers for downstream analyses regardless of the strand.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Sort DataFrame by chromossome and start position
+def sort(df):
+    """
+    Sorts a BioMart DataFrame by chromosome and exon start position.
+
+    Args:
+        df (pd.DataFrame): DataFrame containing exon and transcript data.
+
+    Returns:
+        pd.DataFrame: Sorted DataFrame.
+        None: If input DataFrame is empty or None.
+        """
+
+    if df is None or df.empty:
+        shared_log.logger.warning("Warning: Dataframe is empty!")
+        return None
+
+    # Sorted by Transcript ID because one gene can have more than one transcript, this way it garantees that every exon of each 
+    # transcript it sorted together; and then inside the trancript, its sorted by exon start
+    sorted_df = df.sort_values(
+            by=["Transcript stable ID", "Exon region start (bp)"],
+            ascending=[True, True]
+        ).reset_index(drop=True)
+
+    return sorted_df
+
+# Assing exon number
+def exon_number(df, trim_utr, padding):
+    """
+    Numbering of exons in order of their appearance in the genome.
+    Optionally trims 5' and 3' UTRs to include only coding regions,
+    and applies padding to include splice site regions.
+    Note: there is no need to look at the strand because the positions are swaped from biomart.
+
+    Args:
+        df (pd.DataFrame): BioMart-style DataFrame with exon/transcript data.
+        trim_utr (bool): If True, trims UTRs to retain only coding regions.
+        padding (int): Number of base pairs to extend exon boundaries (default = 10).
+
+    Returns:
+        pd.DataFrame: DataFrame with 'Exon number' and adjusted coordinates.
+    """
+
+    current_transcript = None
+    exon_counter = 0
+    processed_rows = []
+
+    for idx, row in df.iterrows():
+        transcript = row['Transcript stable ID']
+        exon_start = row['Exon region start (bp)']
+        exon_end = row['Exon region end (bp)']
+
+        if trim_utr:
+            # Trim 5' UTR
+            if not pd.isna(row["5' UTR start"]) and not pd.isna(row["5' UTR end"]):
+                exon_start = max(exon_start, row["5' UTR end"] + 1)
+
+            # Trim 3' UTR
+            if not pd.isna(row["3' UTR start"]) and not pd.isna(row["3' UTR end"]):
+                exon_end = min(exon_end, row["3' UTR start"] - 1)
+
+            # Skip if trimming removes the whole exon
+            if exon_start > exon_end:
+                continue
+
+        # Apply padding
+        exon_start = max(1, exon_start - padding)  # avoid positions < 1
+        exon_end = exon_end + padding
+
+        # Update row
+        row['Exon region start (bp)'] = exon_start
+        row['Exon region end (bp)'] = exon_end
+
+        # Number the exon
+        if transcript != current_transcript:
+            current_transcript = transcript
+            exon_counter = 1
+        else:
+            exon_counter += 1
+
+        row['Exon number'] = exon_counter
+        processed_rows.append(row)
+
+    return pd.DataFrame(processed_rows)
+\end{minted}
+\captionof{listing}{Sorting dataset and numbering exons.}
+\label{lbl:mane-sort}
+}
+\vspace{10pt}
+
+It is important to highlight that, for \ac{GRCh37} genome assembly, the implementation differs slightly. Since \ac{MANE} set is not available, the script uses RefSeq as a bridge between genome assemblies. So, after \ac{GRCh38} dataset is built, \ac{GRCh37} is filtered to retain only the transcripts whose RefSeq are also presented in the \ac{GRCh38} dataset.
+
+In the end, each dataset can be extracted as \ac{JSON} files representing exon coordinates grouped by gene and transcript, ready for downstream \ac{BED} dataframe construction, ensuring flexibility.
+
+\subsubsection{BED Dataframes Generation for Single Gene and Gene Panel Workflows}
+To support metric calculation across different genomic analysis workflows, two scripts were developed to generate \ac{BED} formatted dataframes: one for Single Gene analysis and another for Gene Panel analysis. Although they share a common logic structure and access the same data (\ac{GRCh37} and \ac{GRCh38} data from \ac{MANE}), they differ in how genes and exons are handled internally.
+
+In this way, in the \texttt{single\_gene} script the \texttt{get\_genes()} and \texttt{get\_exons()} functions (Code \ref{lbl:single-gene-data}) are built to retrieve information about the gene(s) and exon(s) under study. Therefore, \texttt{get\_genes()} allows to list the genes available for the reference genome chosen by the user. While \texttt{get\_exons()} collects information on the exons available for the selected gene. This dynamic will be better explained in the next chapter.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+def get_genes(genome):
+    """
+    Extract all gene symbols stored in a genome JSON file.
+
+    Args:
+        genome (str): Genome identifier (e.g., "hg38").
+
+    Returns:
+        list[str]: List of gene symbols present in the genome file.
+    """
+
+    shared_log.logger.info("Getting Gene Data.")
+
+    data = load_json(genome)
+
+    # gene symbol are the keys from each json
+    return list(data.keys())
+
+# For the gene selected, it builds the list of exons presented in the JSON file
+def get_exons(genome, gene):
+    """
+    Retrieve exon information for a given gene.
+
+    Args:
+        genome (str): Genome identifier (e.g., "hg38").
+        gene (str): Gene symbol to extract exons for.
+
+    Returns:
+        list[dict]: List of exons for the gene, where each exon dict contains:
+            - gene (str): Gene symbol
+            - chrom (str): Chromosome
+            - start (int): Start position coordinate
+            - end (int): End position coordinate
+            - number (str): Exon number (e.g., "Exon 1")
+            - size (int): Exon length in base pairs
+    """
+
+    shared_log.logger.info("Getting Exon Data.")
+
+    data = load_json(genome)
+    gene_data = data.get(gene)
+
+    if not gene_data:
+        return []
+
+    chrom = gene_data['chromosome']
+
+    exons = []
+
+    for key, transcripts_list in gene_data.items():
+        if key.startswith('NM_'):
+            for transcript in transcripts_list:
+                exons.extend(transcript['exons'])
+
+    return [
+        {
+            'gene': gene,
+            'chrom': chrom,
+            'start': exon['start'],
+            'end': exon['end'],
+            'number': f"Exon {exon['exon_number']}",
+            'size': exon['end'] - exon['start'] + 1
+        }
+        for exon in exons
+    ]
+\end{minted}
+\captionof{listing}{Getting gene and exon data for Single Gene analysis.}
+\label{lbl:single-gene-data}
+}
+\vspace{10pt}
+
+Finally, the \texttt{create\_bed()} function, displayed in Code \ref{lbl:single-gene-bed}, filters the full exon list based on user-selected exons and creates a structured \ac{BED}-format dataframe. This dataframe is sorted by chromosome and genomic position, and includes fields such as chromossome, genomic positions, exon number, gene name, and size.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Creates a DataFrame to accomodate BED filtering
+def create_bed(genome, gene, select_exons=None, trim_utr=False, padding=0):
+    """
+    Create a BED format DataFrame for selected exons of a given gene.
+
+    Args:
+        genome (str): Genome identifier (e.g., "hg38").
+        gene (str): Gene symbol to generate BED regions for.
+        select_exons (list[str], optional): Specific exon numbers to include (e.g., ["Exon 1", "Exon 2"]). If None or matches all, 
+        includes all exons. Default is None.
+        trim_utr (bool, optional): Whether to trim 5' and 3' UTRs to coding regions. Default is False.
+        padding (int, optional): Number of bases to add upstream and downstream. Default is 0.
+
+    Returns:
+        pd.DataFrame: BED-like DataFrame with columns:
+            - CHROM (str): Chromosome
+            - START (int): Start coordinate
+            - END (int): End coordinate
+            - GENE (str): Gene symbol
+            - EXON (str): Exon number
+            - SIZE (int): Exon size 
+    """
+
+    shared_log.logger.info(f'Gene Selected: {gene}')
+
+    shared_log.logger.info(f'Using triming: {trim_utr}; and Padding: {padding}')
+
+    exons = get_exons(genome, gene)
+
+    extracted = [exon['number'] for exon in exons]
+
+    if set(select_exons) == set(extracted) or not select_exons:
+        selected = [exon for exon in exons]
+        utr_dict = utr_info(genome, gene)
+        processed_exons = exon_number_json(selected, trim_utr, padding, utr_dict)
+    else:
+        selected = [exon for exon in exons if exon['number'] in select_exons]
+        processed_exons = padding_adding(selected, padding)
+
+    bed_lines = [
+        {
+            'CHROM': exon['chrom'],
+            'START': exon['start']-1,
+            'END': exon['end'],
+            'GENE': gene,
+            'EXON': exon['number'],
+            'SIZE': exon['size']
+        }
+        for exon in processed_exons
+    ]
+
+    shared_log.logger.info('Creating BED DataFrame.')
+
+    bed_df = pd.DataFrame(bed_lines)
+
+    bed_df['chrom'] = bed_df['CHROM'].apply(extract_chr_value).astype(int)
+    bed_df.sort_values(by=['chrom', 'START'], ascending=[True, True], inplace=True)
+
+    bed_df['CHROM'] = bed_df['chrom'].apply(convert_numeric_to_chr).astype(str)
+
+    bed_df.drop(columns=['chrom'], inplace=True)
+    print(bed_df)
+
+    return bed_df
+\end{minted}
+\captionof{listing}{Creating BED dataframe for Single Gene analysis.}
+\label{lbl:single-gene-bed}
+}
+\vspace{10pt}
+
+The \texttt{gene\_panel} script is prepared to build a \ac{BED} dataframe according to the genes available in the gene panel provided by the user. Thus, in a folder in the application (data/gene\_panel/) there will be the gene panels needed for genomic analysis. Each gene panel must be in \ac{JSON} format and will therefore contain information on which genes are part of that panel. In this way, the \texttt{get\_gene\_panel()} function lists all the gene panels available in the identified folder, while the \texttt{get\_panel\_genes()} function lists the genes present in each panel (Code \ref{lbl:gene-panel-extract}). This function is extremely important, since it is possible to calculate metrics for the entire panel, i.e., for all the genes present in the panel; or calculate metrics for one or more genes present in the panel, something that will be better explained in the frontend development subchapter.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Extract all the gene panels available
+def get_gene_panel():
+    """
+    Retrieve all available gene panel names.
+
+    Returns:
+        list[str]: List of gene panel names.
+    """
+
+    panels = []
+
+    for file in data_dir.glob("*.json"):
+        if not file.stem.startswith("hg_"):
+            panels.append(file.stem)
+
+    return panels
+
+# Extract all genes in gene panel
+def get_panel_genes(name):
+    """
+    Extract the list of genes from a specific gene panel.
+
+    Args:
+        name (str): Name of the gene panel.
+
+    Returns:
+        list[str] | None: List of gene names in the panel, or None if not found.
+    """
+
+    shared_log.logger.info("Getting Gene Name For Each Gene In The Gene Panel.")
+
+    data = load_gene_panel(name)
+
+    return data.get('genes')
+\end{minted}
+\captionof{listing}{Extracting gene panel and genes available for Gene Panel analysis.}
+\label{lbl:gene-panel-extract}
+}
+\vspace{10pt}
+
+ As in the previous script, \texttt{get\_panel\_exons()} (Code \ref{lbl:gene-panel-exon}) overseas providing the existing exons for the gene(s) chosen by the user. Finally, \texttt{create\_panel\_bed()} (Code \ref{lbl:gene-panel-bed}) filters and formats exon data based on the selected panel and genes, producing a \ac{BED}-format dataframe for downstream metric calculation.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Extract all the exons info for each gene in the gene panel
+def get_panel_exons(genome, select_genes):
+    """
+    Extract exon information for selected genes from a genome reference.
+
+    Args:
+        genome (str): Identifier for genome reference JSON.
+        select_genes (list[str]): List of gene names to extract exons from.
+
+    Returns:
+        list[dict]: List of exon dictionaries, each containing:
+            - chrom (str): Chromosome identifier.
+            - start (int): Exon start coordinate.
+            - end (int): Exon end coordinate.
+            - gene (str): Gene name.
+            - number (str): Exon number (e.g., 'Exon 1').
+            - size (int): Exon length in base pairs.
+    """    
+
+    shared_log.logger.info("Getting Exon Data For Each Gene In The Gene Panel.")
+
+    data = load_json(genome)
+    all_exons = []
+
+    for gene in select_genes:
+        gene_data = data.get(gene)
+        if not gene_data:
+            continue
+
+        chrom = gene_data['chromosome']
+        exons = []
+
+        for key, value in gene_data.items():
+            if key.startswith('NM_'):
+                for transcript in value:
+                    exons.extend(transcript['exons'])
+
+        for exon in exons:
+            all_exons.append({
+                'chrom': chrom,
+                'start': exon['start'],
+                'end': exon['end'],
+                'gene': gene,
+                'number': f'Exon {exon['exon_number']}',
+                'size': exon['end'] - exon['start']
+            })
+
+    return all_exons
+\end{minted}
+\captionof{listing}{Extracting exons information for Gene Panel analysis.}
+\label{lbl:gene-panel-exon}
+}
+\vspace{10pt}
+
+Both scripts apply the same transformation logic to produce consistent \ac{BED} dataframes, using helper script utility functions to sort chromosomes and positions. However, the \texttt{single\_gene} script is optimized for the analysis of a single gene, while the \texttt{gene\_panel} script is designed for batch processing of several genes, offering optional filtering at the gene and exon level.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Creates a DataFrame to accomodate BED filtering
+def create_panel_bed(genome, select_genes=None, select_exons=None, panel_name=None, trim_utr=False, padding=0):
+    """
+    Create a BED format DataFrame for selected genes/exons in a panel.
+
+    Args:
+        genome (str): Path or identifier for genome reference JSON.
+        select_genes (list[str], optional): Genes to include. If None, all genes in the panel are used.
+        select_exons (list[str], optional): Exon numbers to include (e.g., ['Exon 1', 'Exon 2']). If None or matches all, include all exons.
+        panel_name (str, optional): Name of the gene panel. Required.
+        trim_utr (bool, optional): Whether to trim UTR regions when generating exons. Default is False.
+        padding (int, optional): Extra bases added upstream and downstream of exons. Default is 0.
+
+    Returns:
+        pd.DataFrame: BED DataFrame with the following columns:
+            - CHROM (str): Chromosome name.
+            - START (int): Start coordinate (0-based).
+            - END (int): End coordinate.
+            - GENE (str): Gene name.
+            - EXON (str): Exon identifier.
+            - SIZE (int): Exon size.
+    """
+
+    if select_exons is None:
+        select_exons = []
+
+    if not panel_name:
+        shared_log.logger.error("Required panel name.")
+
+    shared_log.logger.info(f'Using Gene Panel: {panel_name}')
+
+    if not select_genes:
+        select_genes = get_panel_genes(panel_name)
+       
+    shared_log.logger.info(f'Selected genes: {select_genes}')
+
+    shared_log.logger.info(f'Using triming: {trim_utr}; and Padding: {padding}')
+
+    all_exons = get_panel_exons(genome, select_genes)
+
+    extracted = [exon['number'] for exon in all_exons]
+
+    if set(select_exons) == set(extracted) or not select_exons:
+        select_exons = all_exons
+        utr_dict = utr_info(genome, select_genes)
+        processed_exons = exon_number_json(select_exons, trim_utr, padding, utr_dict)
+    else:
+        select_exons = [exon for exon in all_exons if exon['number'] in select_exons]
+        processed_exons = padding_adding(select_exons, padding)
+   
+    bed_lines = [
+        {
+            'CHROM': exon['chrom'],
+            'START': exon['start']-1,
+            'END': exon['end'],
+            'GENE': exon['gene'],
+            'EXON': exon['number'],
+            'SIZE': exon['size']
+        }
+        for exon in processed_exons
+    ]
+   
+    shared_log.logger.info('Creating BED dataframe.')
+
+    bed_df = pd.DataFrame(bed_lines)
+
+    bed_df['chrom'] = bed_df['CHROM'].apply(extract_chr_value).astype(int)
+    bed_df.sort_values(by=['chrom', 'START'], ascending=[True, True], inplace=True)
+
+    bed_df['CHROM'] = bed_df['chrom'].apply(convert_numeric_to_chr).astype(str)
+
+    bed_df.drop(columns=['chrom'], inplace=True)
+    print(bed_df)
+
+    return bed_df
+\end{minted}
+\captionof{listing}{BED dataframe creation for Gene Panel analysis.}
+\label{lbl:gene-panel-bed}
+}
+\vspace{10pt}
+
+Note that both scripts rely on a set of supporting functions that are shared across the analyses. The implementation of these functions is provided in the Additional Content (Code \ref{lbl:helper}).
+
+\section{Frontend Development}
+The frontend provides an interactive interface through which users upload data, configure analysis parameters, and visualize results. It was implemented as a web application to ensure accessibility, platform independence, and seamless integration with backend processing logic. This section highlights the architecture and development of the software frontend. 
+
+Several Python-compatible frontend frameworks were evaluated, including Streamlit and Shiny for Python, however, the frontend was implemented using Shiny for Python, an interactive web framework that integrates Python backend logic with web-based components to produce dynamic and interactive dashboards. Initially, Streamlit was considered a potential frontend framework due to the fact that it is easy to use, runs in a Python environment, and offers real-time interactivity. \cite{streamit} However, Shiny for Python was chosen for this project because of its reactive programming model and robust support for dynamic \ac{UI} elements. Unlike Streamlit, which evaluates from top to bottom on each rerun, Shiny’s reactive graph allows more granular updates, improving performance and user experience. In addition, the information of each user is retained when using Streamlit, which is not the case with Shiny. \cite{posit}
+
+Furthermore, Shiny allows to create applications that are much more powerful and extensible than Streamlit. The patterns used to create a simple Shiny application are the same as those used to create a complex application, and it is never necessary to change the mental model of how the application works. This design will allow the application to grow along with the scope of the problem, and the framework has the tools necessary to handle virtually any requirement. \cite{overview}
+
+An important advantage of Shiny is that it accepts several dashboards to be grouped into a single one, which is crucial for companies that need different modules in one, as is the case with Unilabs. In this way, the frontend of this software was developed so that it can be grouped with the company's other software in the future. \cite{posit}
+
+\subsection{Overall Structure of the Interface}
+The application is organized into three main sections, accessible through a top-level navigation menu: Somatics, \ac{WES}, and About pages. Each section is designed to support specific user workflows related to genomic data analysis and quality metrics evaluation.
+
+Both Somatics and \ac{WES} pages follow a two-column layout. The left column serves as an Input Panel that contains various user controls such as file upload widgets, dropdown menus, radio buttons, and action buttons. These inputs enable users to upload sequencing files (e.g., \ac{BAM}/\ac{CRAM} and \ac{BED} files), select reference genomes, choose depth extraction methods, and configure analysis parameters. The right column displays the calculation results, including tables of calculated metrics.
+
+User interactions follow a logical flow, beginning with the selection of necessary input files, followed by parameter configuration, and culminating in the execution of backend processing via action buttons (Run Metrics Analysis button - Figure \ref{fig:somatics_frontend}).
+
+An important aspect of user interaction with the software is the validation of user inputs. In order to avoid invalid inputs, users have access to the information necessary for calculating metrics using, for example, dropdown menus or switch on and off options. This makes it possible to avoid potential errors that could be introduced, such as spelling mistakes.
+
+The interface was designed to be reactive. In this logic, input elements such as \texttt{input\_file} are used for file uploads, while \texttt{input\_radio\_buttons} and \texttt{input\_select} allow users to specify the reference genome and extraction method. Additionally, the app employs \texttt{output\_ui} components for dynamic updates, for instance, the exon selection menu is updated based on the selected gene and genome.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figs/somatics_frontend.png}
+    \caption{Somatics Page.}
+    \label{fig:somatics_frontend}
+\end{figure}
+
+\subsection{Single Gene Subpage}
+To illustrate the frontend implementation in greater detail, the Single Gene subpage of the \ac{WES} section will be used as a representative example. This subpage was chosen due to its clear user interaction workflow and the strong integration between frontend components and backend functions. Figure \ref{fig:single_frontend} reflects the underlying modular implementation in Shiny for Python according to the visual structure of the interface.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figs/singlepage_frontend.png}
+    \caption{Single Gene Page.}
+    \label{fig:single_frontend}
+\end{figure}
+
+Each input component in the layout corresponds to a specific \ac{GUI} function. Figure \ref{fig:single_frontend} illustrates the Single Gene subpage, with interface elements numbered for reference in the following discussion. For instance, the selection of available samples is dynamically populated using the \texttt{update\_samples()} function in Code \ref{lbl:sample}. The \texttt{update\_samples()} function renders a dropdown menu (1), allowing users to select the sample for analysis. A similar process is applied with the dropdown menu for the available \ac{BAM}/\ac{CRAM} files (2). This list of files is retrieved by the \texttt{update\_files()} function (Code \ref{lbl:sample}), which scans the working directory and updates the files according to the user's choice of samples. The implemented functions establish communication with the backend script, enabling secure and efficient access to files within the S3 storage bucket, as outlined earlier.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+    # Single Gene
+    # Sample Dropdown from S3
+    @output
+    @render.ui
+    def update_samples():
+
+        samples = list_samples()
+
+        return ui.input_select('sample_selector', 'Choose Sample:', choices=samples)
+
+    # Files Dropdown from S3
+    @output
+    @render.ui
+    def update_files():
+
+        sample = input.sample_selector()
+
+        if sample:
+            files = list_files(sample)
+
+        else:
+            files = []
+
+        return ui.input_select('cram_file_wes', 'Choose File:', choices=files)
+\end{minted}
+\captionof{listing}{Creation of dropdown menus for selecting samples and associated files retrieved from S3 storage.}
+\label{lbl:sample}
+}
+\vspace{10pt}
+
+Likewise, other \ac{GUI} elements follow the same logic. The gene selection dropdown (4) is updated based on the selected reference genome (3), ensuring that the interface is responsive to user choices. The function \texttt{gene\_choices()} and \texttt{gene\_selection()} allow connection to the modules present in the backend, in order to make the available genes accessible for the selected genome (Code \ref{lbl:gene}). The exon selection (6) is rendered only after the gene is selected, allowing the user to select specific exons for metrics analysis. As shown in Code \ref{lbl:gene}, \texttt{exon\_selector()} function is in charge of the extraction of all the exons available, while the \texttt{all\_exons()} function is used when the user selects the option of all exons.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+    # Single Gene
+    # Gene Dropdown
+    @reactive.calc
+    def gene_choices():
+        req(input.genome())
+
+        return get_genes(input.genome())
+   
+    @reactive.effect
+    def gene_selection():
+        ui.update_selectize('gene_select', choices=gene_choices())
+
+    # Exon Dropdown for the selected gene
+    @output
+    @render.ui
+    def exon_selector():
+
+        req(input.genome(), input.gene_select())
+
+        exons = get_exons(input.genome(), input.gene_select())
+
+        choices = [exon['number'] for exon in exons]
+
+        return ui.input_selectize('exon_select_wes', 'Select Exons:', choices=choices, multiple=True)
+   
+    @reactive.effect
+    def all_exons():
+
+        req(input.genome(), input.gene_select())
+
+        select_all = input.select_exons()
+
+        selection = get_exons(input.genome(), input.gene_select())
+
+        choices = [exon['number'] for exon in selection]
+
+        ui.update_selectize('exon_select_wes', choices=choices, selected=choices if select_all else [])
+\end{minted}
+\captionof{listing}{Creation of dropdown menus for genes and exons.}
+\label{lbl:gene}
+}
+\vspace{10pt}
+
+The switch button and slider shown in 5 allow the user to apply trimming and filling. That is, the user can apply the removal of the 5' and 3' \ac{UTR} ends by activating the button. In addition, they can choose the number of bases to add to the coordinates available for the \ac{BED} data structure.
+
+Some elements rely on \texttt{output\_ui} updates, as seen in Code \ref{lbl:single_ui}, and conditional rendering to make the page dynamic and reactive. After that, users have to choose the desired depth extraction method (7) and turn on this switch (8) if statistic metrics are required. When the user is ready to start the analysis, the Run Metrics Analysis button (9) is implemented using \texttt{input\_action\_button} (Code \ref{lbl:single_ui}). Its activation triggers the backend logic via a \texttt{@reactive.event} decorator that captures current input values and executes the corresponding metrics script.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+ui.nav_panel("Single Gene",
+                    ui.layout_column_wrap(
+                        # Input Card
+                        ui.card(
+                            ui.card_header("Input Panel:"),
+                                # Input Files
+                                ui.output_ui('update_samples'),
+                                ui.output_ui('update_files'),
+                                ui.input_radio_buttons('genome', 'Choose Reference Genome:',
+                                                    {
+                                                        'hg19': 'Genome Assembly GRCh37',
+                                                        'hg38': 'Genome Assembly GRCh38'
+                                                    },
+                                                    # In order to not have an already selected genome and both options aligned
+                                                    selected="", inline=True),
+                                ui.input_selectize('gene_select', 'Choose Gene', choices=[]),
+                                ui.input_switch('trim_utr_wes', "Trimming 5' and 3' UTR", False),
+                                ui.input_slider('padding_wes', "Choose Padding:", 0, 20, 10),
+                                ui.output_ui('exon_selector'),
+                                ui.input_checkbox('select_exons', 'Select/Deselect all exons', False),
+                                #Select Method
+                                ui.input_select(
+                                    'method_wes',
+                                    'Choose Depth Extraction Method',
+                                    {
+                                        'run_pysam_coverage': 'Pysam Coverage',
+                                        'run_pysam_depth': 'Pysam depth',
+                                        'run_samtools_depth': 'Samtools depth'
+                                    }
+                                ),
+                                ui.input_switch("stats_wes", "Statistics Metrics", False),
+                                # Button to run backend scripts to calculate metrics
+                                ui.input_action_button('run_wes', label='Run Metrics Analysis'),
+                                # Plot
+                                ui.input_checkbox('plot_wes', 'Display Coverage Plot', False),
+                                # Download output
+                                ui.input_text('output_wes', 'Output file', placeholder='e.g. metrics.xlsx'),
+                                ui.download_button('download_data_wes', 'Download Report'),
+                            height='auto'
+                        ),
+                        # Metrics Display Card
+                        ui.card(
+                            ui.card_header('Results Panel:'),
+                            ui.card(
+                                ui.card_header('Metrics Display:'),
+                                popover_style,
+                                ui.popover(
+                                    ui.span(icon, 'Metrics Selection', style='position:absolute; top: 10px; right: 7px; font-size:12px;'),
+                                    ui.output_ui('metrics_select_wes'),
+                                    placement='right'
+                                ),
+                                ui.output_data_frame('display_output_wes'),
+                            ),
+                            ui.panel_conditional(
+                                "input.plot_wes",
+                                ui.card(
+                                    ui.card_header('Coverage Plot:'),
+                                    ui.input_slider("threshold_wes", 'Choose Coverage Threshold:', 1, 400, 20),
+                                    ui.input_selectize('plot_exons_wes', 'Select Exons to Plot:', choices=[], selected=[], multiple=True),
+                                    output_widget("plot_coverage_wes", width="100%", height="700px")
+                                )
+                            )
+                    ))
+                )
+\end{minted}
+\captionof{listing}{UI elements to establish the Single Gene frontend page.}
+\label{lbl:single_ui}
+}
+\vspace{10pt}
+
+Once the computation is complete, the results are displayed on the right side of the page in the Metrics Display section, where users can interact with the results. In the Metrics Selection icon (12), users can select or deselect the metrics that want to be displayed. In addition, users can view a coverage plot by clicking the “Display Coverage Plot” button (10) on the right side of the panel. The plot will appear on the left side, in the Results Panel.
+
+Finally, it is possible to download the final report if needed, providing a name for the output file (11). Code \ref{lbl:sigle-gene-metrics} shows the required functions to display the calculated metrics.
+
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+    def get_dataframe(tab, subtab):
+
+        if tab == "Somatics":
+
+            if subtab == "Somatics":
+                metrics_df = metrics_result_somatics.get()
+
+        elif tab == "WES":
+
+            if subtab == "Single Gene":
+                metrics_df = metrics_result_wes.get()
+
+            elif subtab == "Gene Panel":
+                metrics_df = metrics_result_gp.get()
+
+            elif subtab == "Custom BED":
+                metrics_df = metrics_result_cb.get()
+        else:
+            shared_log.logger.warning("Unknown Panel!")
+            return pd.DataFrame({"Message": ["Unknown panel selected."]})
+
+        if metrics_df is None or metrics_df.empty:
+            return pd.DataFrame({"Message": ["No Data. Select BAM and BED Files."]})
+
+        try:
+            selected_metrics = select_metrics(tab, subtab)
+        except Exception:
+            selected_metrics = None
+
+        if not selected_metrics:
+            selected_metrics = [m for m in default_metrics() if m in metrics_df.columns]
+
+        selected_metrics = list(selected_metrics)
+
+        try:
+            chose_df = metrics_df[selected_metrics]
+        except KeyError:
+            return pd.DataFrame({"Message": ["Selected metrics not found in dataframe."]})
+
+        transposed_df = chose_df.T.reset_index()
+        transposed_df.columns = ['Metric', 'Value']
+        transposed_df['Value'] = transposed_df['Value'].round(0).astype(int)
+
+        return transposed_df
+   
+    def select_metrics(tab, subtab):
+
+        if tab == "Somatics":
+
+            if subtab == "Somatics":        
+                selected_metrics = input.metrics_selection_somatics()
+
+        elif tab == "WES":
+
+            if subtab == "Single Gene":      
+                selected_metrics = input.metrics_selection_wes()
+
+            elif subtab == "Gene Panel":        
+                selected_metrics = input.metrics_selection_gp()
+
+            elif subtab == "Custom BED":        
+                selected_metrics = input.metrics_selection_cb()
+
+        else:
+            shared_log.logger.warning("Unknown Panel!")
+            return None
+
+        if not selected_metrics:
+            return None
+
+        return list(selected_metrics)
+
+    # WES - Single Gene Page Output
+    @output
+    @render.data_frame
+    def display_output_wes():
+
+        transposed_df = get_dataframe('WES', 'Single Gene')
+
+        return transposed_df
+\end{minted}
+\captionof{listing}{Displaying metrics.}
+\label{lbl:sigle-gene-metrics}
+}
+\vspace{10pt}
+
+This frontend implementation is repeated across the other pages and allows for a structured connection between the backend and the frontend, enabling consistency in user experience and simplifying frontend development through reusable components. The frontend script can be consulted in Code \ref{lbl:fronted_script} presented in the Additional content chapter.
+
+\subsection{Remaining Pages Overview}
+In addition to the Single Gene subpage, the \ac{WES} section contains the Gene Panel and Custom \ac{BED} subpages, each designed to accommodate specific analysis workflows within \ac{WES}. These pages maintain the same two-column layout and reactive frontend architecture, with input controls tailored to their respective tasks and dynamic outputs presenting computed metrics.
+
+The Somatics page addresses workflows related to somatic case analyses, providing manually input files. Together, these pages comprise a cohesive and extensible frontend system that promotes consistent user experience and facilitates future expansion as project requirements evolve.
+
+\section{Deployment}
+Docker was used to deploy the software. Docker is a platform that allows developers to create, run, and share applications within containers. A container is like a lightweight, portable box that carries the application and everything it needs to run, from the code to dependencies and libraries. Using Docker allows the software to run perfectly on the device of any user who wants to use it, without interference from library versions or failures in them. For Docker to run software, a Dockerfile is required. \cite{docker}
+
+\subsection{Dockerfile}
+Dockerfile is a text file that contains a set of instructions telling Docker how to build the environment so that the software runs the way it was built. Therefore, this subchapter aims to describe the steps necessary for software deployment, explaining the contents of the Dockerfile. \cite{dockerfile}
+
+In this way, the Dockerfile is composed of sequential instructions, each of which contributes to constructing a reproducible and portable execution environment. As can be seen in Code \ref{lbl:docker1}, it typically begins with the \texttt{FROM} statement, which specifies the base image, ensuring that the environment starts from a standardized configuration, in this case a particular version of Python. After this, the working directory for the software (/metrics\_app) inside the container is defined using the \texttt{WORKDIR} instruction. This directory acts as the central location for the application and ensures that subsequent commands are executed in the correct context. \cite{dockerfile_reference}
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+FROM python:3.12.2-slim
+
+# Set working directory
+WORKDIR /metrics_app
+\end{minted}
+\captionof{listing}{Dockerfile: Setting the base image and working directory.}
+\label{lbl:docker1}
+}
+\vspace{10pt}
+
+Then, in a Dockerfile, dependencies are installed using the \texttt{RUN} instruction, which allows the execution of commands during the image build process, for example, installing the libraries required by the software (Code \ref{lbl:docker2}). Note that cached files are removed using \texttt{rm -rf /var/lib/apt/lists/*}, to reduce the image size and improve security.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Instal dependecies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+\end{minted}
+\captionof{listing}{Dockerfile: Installing dependencies.}
+\label{lbl:docker2}
+}
+\vspace{10pt}
+
+Next, Miniconda is installed inside the container by downloading and execution its installation script. Conda is used as the environment manager for this project, as described earlier. The \texttt{ENV} instruction is used to add Conda to system path, making its commands accessible from within the container. The project files are then copied into the container with the \texttt{COPY . .} instruction. The environment is created using the \texttt{environment.yml} file, which defines all Python and Conda dependencies required by the software (Code \ref{lbl:docker3}). This guarantees reproducibility, since the same environment can be recreated reliably on any machine.
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Install miniconda
+RUN curl -L https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -o miniconda.sh&&\
+    bash miniconda.sh -b -p /opt/conda && \
+    rm miniconda.sh && \
+    /opt/conda/bin/conda clean --all
+
+# Add Conda to the PATH
+ENV PATH=/opt/conda/bin:$PATH
+
+#Copy project files into the container
+COPY . .
+
+# Accept TOS for Conda channels
+RUN conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main && \
+    conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
+
+# Create and activate the conda environment
+RUN conda env create -f environment.yml && conda clean -a
+\end{minted}
+\captionof{listing}{Dockerfile: Installing Miniconda and setting up the environment.}
+\label{lbl:docker3}
+}
+\vspace{10pt}
+
+The container is then configured to expose port 8000 through the \texttt{EXPOSE} instruction, allowing the software to be accessible from outside the container once its running. Finally, the \texttt{ENTRYPOINT} instruction specifies how the software should be launched. In this case, the container runs the application within the Conda environment \texttt{metrics\_app\_env}, executing the command \texttt{shiny run app.py} with the appropriate host and port configuration (Code \ref{lbl:docker5}).
+{\noindent
+\begin{minted}[
+breaklines=true,
+bgcolor=LightGray,
+fontsize=\footnotesize,
+linenos
+]{python}
+# Expose Port
+EXPOSE 8000
+
+# Entrypoint
+ENTRYPOINT ["conda", "run", "--no-capture-output", "-n", "metrics_app_env", "shiny", "run", "app.py", "--host=0.0.0.0", "--port=8000"]
+\end{minted}
+\captionof{listing}{Dockerfile: Exposing port and setting entry point for the software execution.}
+\label{lbl:docker5}
+}
